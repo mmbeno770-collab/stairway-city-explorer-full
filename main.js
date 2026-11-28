@@ -19,10 +19,75 @@ class GameErrorBoundary extends React.Component {
   }
 }
 
+const CITY_PREVIEW_KEY = "stairway-city-live-preview-v1";
+
+function readCityPreview() {
+  try {
+    const saved = window.localStorage.getItem(CITY_PREVIEW_KEY);
+    return saved?.startsWith("data:image/jpeg;base64,") ? saved : "";
+  } catch {
+    return "";
+  }
+}
+
+async function preloadGameFiles(onProgress) {
+  try {
+    const manifestResponse = await fetch(new URL("./game-load-manifest.json", document.baseURI), { cache: "no-cache" });
+    if (!manifestResponse.ok) return false;
+
+    const manifest = await manifestResponse.json();
+    const files = Array.isArray(manifest.files) ? manifest.files : [];
+    const totalBytes = Number(manifest.totalBytes) || files.reduce((sum, file) => sum + (Number(file.size) || 0), 0);
+    if (!files.length || totalBytes <= 0) return false;
+
+    let loadedBytes = 0;
+    let lastProgress = -1;
+    const publishProgress = () => {
+      const progress = Math.min(72, Math.floor((loadedBytes / totalBytes) * 72));
+      if (progress !== lastProgress) {
+        lastProgress = progress;
+        onProgress(progress, "מורידים את קובצי המשחק...");
+      }
+    };
+
+    publishProgress();
+    await Promise.all(files.map(async (file) => {
+      const response = await fetch(new URL(file.file, document.baseURI), { cache: "force-cache" });
+      if (!response.ok) throw new Error(`טעינת קובץ משחק נכשלה: ${file.file}`);
+
+      if (!response.body?.getReader) {
+        const data = await response.arrayBuffer();
+        loadedBytes += data.byteLength;
+        publishProgress();
+        return;
+      }
+
+      const reader = response.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        loadedBytes += value.byteLength;
+        publishProgress();
+      }
+    }));
+
+    onProgress(72, "קובצי המשחק ירדו. מכינים את העיר...");
+    return true;
+  } catch (error) {
+    console.warn("Game bundle progress preload was unavailable; falling back to the browser module loader.", error);
+    return false;
+  }
+}
+
 let gameModulePromise;
-function loadGameModule() {
+function loadGameModule(onProgress = () => {}) {
   if (!gameModulePromise) {
-    gameModulePromise = import("./game/Game.js").catch((error) => {
+    gameModulePromise = (async () => {
+      const measuredDownload = await preloadGameFiles(onProgress);
+      const module = await import("./game/Game.js");
+      onProgress(measuredDownload ? 78 : 74, "קובצי המשחק מוכנים. בונים את העולם התלת־ממדי...");
+      return module;
+    })().catch((error) => {
       gameModulePromise = null;
       throw error;
     });
@@ -33,44 +98,48 @@ function loadGameModule() {
 function FastGameBoot() {
   const [GameComponent, setGameComponent] = useState(null);
   const [loadError, setLoadError] = useState("");
-  const [loadProgress, setLoadProgress] = useState(3);
-  const [loadMessage, setLoadMessage] = useState("מתחילים להכין את העיר...");
+  const [loadProgress, setLoadProgress] = useState(0);
+  const [loadMessage, setLoadMessage] = useState("מתחילים לטעון את קובצי העיר...");
+  const [cityPreview] = useState(readCityPreview);
+
+  const reportLoadProgress = useCallback((progress, message) => {
+    setLoadProgress((current) => Math.max(current, Math.round(progress)));
+    if (message) setLoadMessage(message);
+  }, []);
 
   const retryLoad = useCallback(() => {
-    setLoadError(""); setLoadProgress(7); setLoadMessage("מנסים שוב לטעון את קובצי העיר..."); 
-    loadGameModule().then((module) => {
-      setLoadProgress(54); setLoadMessage("מפעילים את העולם התלת־ממדי...");
-      setGameComponent(() => module.default); 
-    }).catch((error) => {  setLoadError(String(error?.message || error || "שגיאה לא ידועה")); });
-  }, []);
+    setLoadError("");
+    setLoadProgress(0);
+    setLoadMessage("מנסים שוב לטעון את קובצי העיר...");
+    loadGameModule(reportLoadProgress).then((module) => {
+      reportLoadProgress(78, "קובצי המשחק מוכנים. בונים את העיר...");
+      setGameComponent(() => module.default);
+    }).catch((error) => {
+      setLoadError(String(error?.message || error || "שגיאה לא ידועה"));
+    });
+  }, [reportLoadProgress]);
 
   useEffect(() => {
-    let active = true, stageTimers = [];
+    let active = true;
     const startTimer = window.setTimeout(() => {
       if (!active) return;
-       setLoadProgress(8); setLoadMessage("מכינים את מפת העיר...");
-      const stages = [
-        [420,13,"טוענים את הרחובות והבניינים..."], [1050,19,"מחברים את השכונות והפארקים..."],
-        [1900,27,"מכינים את האיים והחופים..."], [3100,35,"טוענים כלי רכב, סירות ותושבים..."],
-        [5000,43,"מסיימים להכין את מנוע המשחק..."]
-      ];
-      stageTimers = stages.map(([delay,value,message]) => window.setTimeout(() => {
-        if (active) { setLoadProgress(value); setLoadMessage(message); }
-      }, delay));
-      loadGameModule().then((module) => {
-        stageTimers.forEach(window.clearTimeout);
+      loadGameModule((progress, message) => {
+        if (active) reportLoadProgress(progress, message);
+      }).then((module) => {
         if (!active) return;
-        setLoadProgress(54); setLoadMessage("מפעילים את העולם התלת־ממדי...");
-        setGameComponent(() => module.default); 
+        reportLoadProgress(78, "קובצי המשחק מוכנים. בונים את העיר...");
+        setGameComponent(() => module.default);
       }).catch((error) => {
-        stageTimers.forEach(window.clearTimeout);
-        if (active) {  setLoadError(String(error?.message || error || "שגיאה לא ידועה")); }
+        if (active) setLoadError(String(error?.message || error || "שגיאה לא ידועה"));
       });
-    }, 100);
-    return () => { active = false; window.clearTimeout(startTimer); stageTimers.forEach(window.clearTimeout); };
-  }, []);
+    }, 0);
+    return () => {
+      active = false;
+      window.clearTimeout(startTimer);
+    };
+  }, [reportLoadProgress]);
 
-  if (GameComponent) return React.createElement(GameComponent, { initialProgress: 54 });
+  if (GameComponent) return React.createElement(GameComponent, { initialProgress: 78 });
   const percent = Math.max(0, Math.min(99, Math.round(loadProgress)));
   const statusText = loadError ? "לא הצלחנו לטעון את העיר" : loadMessage;
   return React.createElement("main", { className:"city-loading-screen quick-home-screen", dir:"rtl", role:"status", "aria-live":"polite" },
@@ -84,8 +153,8 @@ function FastGameBoot() {
         )
       ),
       React.createElement("div", { className:"city-loading-art-frame" },
-        React.createElement("img", { src:"./city-loading-panorama.svg", alt:"תמונה פנורמית מאוירת של העיר, הפארק, השכונות והאיים", draggable:false }),
-        React.createElement("span", { className:"city-loading-art-label" }, "מבט פנורמי על העיר")
+        React.createElement("img", { src:cityPreview || "./city-loading-panorama.svg", alt:cityPreview ? "צילום פנורמי אמיתי מתוך העיר התלת־ממדית" : "תצוגת טעינה של העיר", draggable:false }),
+        React.createElement("span", { className:"city-loading-art-label" }, cityPreview ? "צילום מתוך העיר האמיתית במשחק" : "תצוגה מקדימה של העיר")
       ),
       React.createElement("footer", { className:"city-loading-footer" },
         React.createElement("div", { className:"city-loading-progress-line" },

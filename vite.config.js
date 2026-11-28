@@ -1,6 +1,43 @@
+function gameLoadingManifest() {
+  return {
+    name: "stairway-game-loading-manifest",
+    generateBundle(_options, bundle) {
+      const chunks = Object.values(bundle).filter((item) => item.type === "chunk");
+      const gameEntry = chunks.find((chunk) =>
+        String(chunk.facadeModuleId || "").replace(/\\\\/g, "/").endsWith("/game/Game.js")
+      );
+      if (!gameEntry) return;
+
+      const included = new Set();
+      const includeChunk = (chunk) => {
+        if (!chunk || included.has(chunk.fileName)) return;
+        included.add(chunk.fileName);
+        for (const dependencyName of chunk.imports || []) {
+          const dependency = bundle[dependencyName];
+          if (dependency?.type === "chunk") includeChunk(dependency);
+        }
+      };
+      includeChunk(gameEntry);
+
+      const files = [...included].map((fileName) => ({
+        file: fileName,
+        size: new TextEncoder().encode(bundle[fileName].code).length
+      })).sort((a, b) => a.file.localeCompare(b.file));
+      const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+
+      this.emitFile({
+        type: "asset",
+        fileName: "game-load-manifest.json",
+        source: JSON.stringify({ version: 1, files, totalBytes })
+      });
+    }
+  };
+}
+
 import { defineConfig } from "vite";
 
 export default defineConfig({
+  plugins: [gameLoadingManifest()],
   base: "./",
   publicDir: "public",
   build: {

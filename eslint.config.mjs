@@ -3,6 +3,7 @@ const browserGlobals = [
   "document",
   "fetch",
   "URL",
+  "Uint8Array",
   "console",
   "performance",
   "setTimeout",

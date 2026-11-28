@@ -1,6 +1,8 @@
 const browserGlobals = [
   "window",
   "document",
+  "fetch",
+  "URL",
   "console",
   "performance",
   "setTimeout",

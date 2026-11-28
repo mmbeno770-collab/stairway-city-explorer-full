@@ -1,4 +1,19 @@
 (() => {
+  try {
+    const preview = window.localStorage.getItem("stairway-city-live-preview-v1");
+    if (preview?.startsWith("data:image/jpeg;base64,")) {
+      const image = document.querySelector("#boot-status .city-loading-art-frame img");
+      if (image) {
+        image.src = preview;
+        image.alt = "צילום פנורמי אמיתי מתוך העיר התלת־ממדית";
+      }
+      const label = document.querySelector("#boot-status .city-loading-art-label");
+      if (label) label.textContent = "צילום מתוך העיר האמיתית במשחק";
+    }
+  } catch {
+    // The lightweight boot screen still works when browser storage is unavailable.
+  }
+
   const panel = () => document.getElementById("boot-status");
 
   window.showStairwayBootError = (message) => {

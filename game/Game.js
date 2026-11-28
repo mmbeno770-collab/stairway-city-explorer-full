@@ -35,12 +35,95 @@ const EMPTY_WORLD = {
   homes: [], wildlifeReserve: null, elevators: []
 };
 
+const CITY_PREVIEW_KEY = "stairway-city-live-preview-v1";
+
+function readLiveCityPreview() {
+  try {
+    const saved = window.localStorage.getItem(CITY_PREVIEW_KEY);
+    return saved?.startsWith("data:image/jpeg;base64,") ? saved : "";
+  } catch {
+    return "";
+  }
+}
+
+function captureLiveCityPreview(gl, scene) {
+  const width = 1200;
+  const height = 465;
+  const target = new THREE.WebGLRenderTarget(width, height, {
+    format: THREE.RGBAFormat,
+    type: THREE.UnsignedByteType,
+    depthBuffer: true,
+    stencilBuffer: false
+  });
+  target.texture.colorSpace = THREE.SRGBColorSpace;
+  target.texture.generateMipmaps = false;
+
+  const previewCamera = new THREE.PerspectiveCamera(48, width / height, 0.1, 1600);
+  previewCamera.position.set(0, 260, 430);
+  previewCamera.lookAt(48, 0, 0);
+
+  const previousTarget = gl.getRenderTarget();
+  const previousViewport = gl.getViewport(new THREE.Vector4());
+  const previousScissor = gl.getScissor(new THREE.Vector4());
+  const previousScissorTest = gl.getScissorTest();
+
+  try {
+    gl.setRenderTarget(target);
+    gl.setViewport(0, 0, width, height);
+    gl.setScissorTest(false);
+    gl.clear(true, true, true);
+    gl.render(scene, previewCamera);
+
+    const pixels = new Uint8Array(width * height * 4);
+    gl.readRenderTargetPixels(target, 0, 0, width, height, pixels);
+    const imageCanvas = document.createElement("canvas");
+    imageCanvas.width = width;
+    imageCanvas.height = height;
+    const context = imageCanvas.getContext("2d");
+    if (!context) return "";
+
+    const imageData = context.createImageData(width, height);
+    const rowBytes = width * 4;
+    for (let row = 0; row < height; row++) {
+      const sourceStart = (height - row - 1) * rowBytes;
+      imageData.data.set(pixels.subarray(sourceStart, sourceStart + rowBytes), row * rowBytes);
+    }
+    context.putImageData(imageData, 0, 0);
+
+    const preview = imageCanvas.toDataURL("image/jpeg", 0.76);
+    try {
+      window.localStorage.setItem(CITY_PREVIEW_KEY, preview);
+    } catch {
+      // Keep the current game playable even when local storage is full or disabled.
+    }
+    return preview;
+  } finally {
+    gl.setRenderTarget(previousTarget);
+    gl.setViewport(previousViewport);
+    gl.setScissor(previousScissor);
+    gl.setScissorTest(previousScissorTest);
+    target.dispose();
+  }
+}
+
 function FirstSceneFrame({ onReady }) {
+  const { gl, scene } = useThree();
   const reported = useRef(false);
+  const renderedFrames = useRef(0);
+
   useFrame(() => {
     if (reported.current) return;
+    renderedFrames.current += 1;
+    if (renderedFrames.current < 5) return;
     reported.current = true;
-    window.requestAnimationFrame(onReady);
+
+    let preview = "";
+    try {
+      preview = captureLiveCityPreview(gl, scene);
+    } catch (error) {
+      console.warn("Could not capture the live city loading image:", error);
+    }
+    window.requestAnimationFrame(() => onReady(preview));
   });
   return null;
 }
@@ -3206,7 +3289,7 @@ function Player({ world, helis, cars, boats, marine, divingRef, airVehicles, ele
   );
 }
 
-export default function Game({ initialProgress = 54 } = {}) {
+export default function Game({ initialProgress = 78 } = {}) {
   const playerPositionRef = useRef({ x: 0, y: 0, z: 0 });
   const wantedRef = useRef({ active: false, units: [] });
   const [shopSave, setShopSave] = useState(readShopSave);
@@ -3215,7 +3298,8 @@ export default function Game({ initialProgress = 54 } = {}) {
   const [playersPanelOpen, setPlayersPanelOpen] = useState(false);
   const started = true;
   const [sceneReady, setSceneReady] = useState(false);
-  const [sceneProgress, setSceneProgress] = useState(() => Math.min(99, Math.max(1, Number(initialProgress) || 54)));
+  const [sceneProgress, setSceneProgress] = useState(() => Math.min(99, Math.max(1, Number(initialProgress) || 78)));
+  const [cityPreview, setCityPreview] = useState(readLiveCityPreview);
   const baseMarine = useMemo(() => started ? createMarineWorld() : EMPTY_MARINE, [started]);
   const localIsland = useMemo(() => {
     if (!started || !shopSave.customIsland) return null;
@@ -3267,6 +3351,10 @@ export default function Game({ initialProgress = 54 } = {}) {
     city.interactables.push(...(marine.jetSkis||[]).map(jetSki => ({ ...jetSki, type: "jetSki" })));
     return city;
   }, [started, marine]);
+  useEffect(() => {
+    setSceneProgress((current) => Math.max(current, 88));
+  }, [world]);
+
   const boats = marine.boats;
   const cableCurve = useMemo(() => makeCableCurve(), []);
   const input = useRef({ keys: new Set(), drag: { dx: 0, dy: 0 }, lastDrag: -10, zoom: 0, joy: { x: 0, y: 0 }, action: false, up: false, down: false, closeTalk: false, elevatorFloor: null, pickup: false, throw: false, sneak: false });
@@ -3573,7 +3661,8 @@ export default function Game({ initialProgress = 54 } = {}) {
   const onPointerDown = (event) => { pointer.current = event.pointerId; lastPointer.current = { x: event.clientX, y: event.clientY }; event.currentTarget.setPointerCapture(event.pointerId); };
   const onPointerMove = (event) => { if (pointer.current !== event.pointerId) return; input.current.drag.dx += event.clientX - lastPointer.current.x; input.current.drag.dy += event.clientY - lastPointer.current.y; input.current.lastDrag = performance.now() / 1000; lastPointer.current = { x: event.clientX, y: event.clientY }; };
   const onPointerUp = (event) => { if (pointer.current === event.pointerId) pointer.current = null; };
-  const handleSceneReady = useCallback(() => {
+  const handleSceneReady = useCallback((preview) => {
+    if (preview) setCityPreview(preview);
     setSceneProgress(100);
     setSceneReady(true);
   }, []);
@@ -3581,7 +3670,7 @@ export default function Game({ initialProgress = 54 } = {}) {
   const joyEnd = () => { input.current.joy = { x: 0, y: 0 }; setKnob({ x: 0, y: 0 }); };
   return h("div", { id: "scene-root", className: "game-root", dir: "rtl" },
     h("div", { className: "game-canvas", onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onWheel: (e) => { input.current.zoom += e.deltaY * .005; } },
-      started && h(Canvas, { shadows: quality === "high", dpr: quality === "high" ? Math.min(window.devicePixelRatio || 1, 1.4) : quality === "balanced" ? Math.min(window.devicePixelRatio || 1, 1.15) : Math.min(window.devicePixelRatio || 1, 1), camera: { fov: 60, near: .1, far: 600 }, gl: { antialias: true, powerPreference: "high-performance" }, onCreated: ({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.12; gl.setClearColor(environment.skyColor); setSceneProgress((current) => Math.max(current, 90)); } },
+      started && h(Canvas, { shadows: quality === "high", dpr: quality === "high" ? Math.min(window.devicePixelRatio || 1, 1.4) : quality === "balanced" ? Math.min(window.devicePixelRatio || 1, 1.15) : Math.min(window.devicePixelRatio || 1, 1), camera: { fov: 60, near: .1, far: 600 }, gl: { antialias: true, powerPreference: "high-performance" }, onCreated: ({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.12; gl.setClearColor(environment.skyColor); setSceneProgress((current) => Math.max(current, 96)); } },
         h(FirstSceneFrame, { onReady: handleSceneReady }),
         h("color", { attach: "background", args: [environment.skyColor] }), h("fog", { attach: "fog", args: [environment.fogColor, environment.fogNear, environment.fogFar] }),
          h(UnderwaterAtmosphere, { enabled: mode === "swim" || mode === "dolphin", fogColor: environment.fogColor, fogNear: environment.fogNear, fogFar: environment.fogFar }),
@@ -3763,12 +3852,12 @@ export default function Game({ initialProgress = 54 } = {}) {
           )
         ),
         h("div", { className:"city-loading-art-frame" },
-          h("img", { src:"./city-loading-panorama.svg", alt:"תמונה פנורמית מאוירת של העיר, הפארק, השכונות והאיים", draggable:false }),
-          h("span", { className:"city-loading-art-label" }, "מבט פנורמי על העיר")
+          h("img", { src:cityPreview || "./city-loading-panorama.svg", alt:cityPreview ? "צילום פנורמי אמיתי מתוך העיר התלת־ממדית" : "תצוגת טעינה של העיר", draggable:false }),
+          h("span", { className:"city-loading-art-label" }, cityPreview ? "צילום מתוך העיר האמיתית במשחק" : "תצוגה מקדימה של העיר")
         ),
         h("footer", { className:"city-loading-footer" },
           h("div", { className:"city-loading-progress-line" },
-            h("span", null, sceneProgress < 72 ? "מכינים את העולם..." : sceneProgress < 90 ? "מפעילים את מנוע התלת־ממד..." : "עוד רגע והעיר מוכנה..."),
+            h("span", null, sceneProgress < 88 ? "בונים את הרחובות, האיים והתושבים..." : sceneProgress < 96 ? "מפעילים את מנוע התלת־ממד..." : "מציגים את התמונה הראשונה של העיר..."),
             h("strong", null, sceneProgress + "%")
           ),
           h("div", { className:"city-loading-progress-track" }, h("span", { style:{ width:sceneProgress + "%" } })),

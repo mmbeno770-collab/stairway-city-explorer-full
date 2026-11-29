@@ -717,8 +717,12 @@ function ShopPanel({ points, ownedItems, island, notice, onBuy, onCreateIsland, 
   return h("div", { className: "shop-overlay", role: "dialog", "aria-modal": true, "aria-label": "חנות האיים והשדרוגים", dir: "rtl" },
     h("section", { className: "shop-card shop-card-islands" },
       h("header", { className: "shop-header" },
-        h("div", null, h("div", { className: "shop-kicker" }, "STAIRWAY CITY · ISLANDS"), h("h2", null, "🛒 חנות ההרפתקנים")),
-        h("button", { type: "button", className: "shop-close", onClick: onClose, "aria-label": "סגירת החנות" }, "×")
+        h("div", null,
+          h("div", { className: "shop-kicker" }, "STAIRWAY CITY · ISLANDS"),
+          h("h2", null, "🛒 חנות ההרפתקנים"),
+          h("p", { className: "shop-return-note" }, "העיר נשארת פתוחה ברקע — חוזרים בדיוק לאותו מקום.")
+        ),
+        h("button", { type: "button", className: "shop-close shop-return-button", onClick: onClose, "aria-label": "חזרה למשחק בלי לאפס את העיר" }, "↩ חזרה למשחק")
       ),
       h("div", { className: "shop-wallet shop-wallet-dual" },
         h("span", null, "★ " + points.toLocaleString("he-IL") + " נקודות")
@@ -3376,6 +3380,19 @@ export default function Game({ initialProgress = 78 } = {}) {
   }));
   const [shopOpen, setShopOpen] = useState(false);
   const [shopNotice, setShopNotice] = useState("");
+  const openShop = useCallback(() => {
+    input.current.keys.clear();
+    input.current.joy = { x: 0, y: 0 };
+    input.current.down = false;
+    input.current.up = false;
+    input.current.action = false;
+    input.current.sneak = false;
+    setShopNotice("");
+    setShopOpen(true);
+    setDockOpen(false);
+    setActiveDockPanel(null);
+    setMapExpanded(false);
+  }, []);
   const wildlifeRef = useRef({ animals: [], completedIds: shopSave.completedMissionIds, islandClaimed: shopSave.completedMissionIds.includes("island"), reserveCenter: null });
   const doorRef = useRef({}), cableRide = useRef({ active: false, route: [], progress: 0 }), divingRef = useRef(false);
   const boatRaceRef = useRef({ active: false, checkpoint: 1, elapsed: 0 });
@@ -3641,6 +3658,14 @@ export default function Game({ initialProgress = 78 } = {}) {
   useEffect(() => {
     const down = (event) => {
       if (!started) return;
+      if (shopOpen) {
+        input.current.keys.clear();
+        if (event.code === "Escape") {
+          setShopOpen(false);
+          event.preventDefault();
+        }
+        return;
+      }
       if (event.target instanceof HTMLElement && event.target.closest(".npc-chat-panel")) {
         if (event.code === "Escape") { closeConversation(); event.preventDefault(); }
         return;
@@ -3655,7 +3680,7 @@ export default function Game({ initialProgress = 78 } = {}) {
     const up = (event) => input.current.keys.delete(event.code), blur = () => input.current.keys.clear();
     window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", blur);
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); };
-  }, [started, closeConversation]);
+  }, [started, closeConversation, shopOpen]);
   useEffect(() => { if (!clockRunning) return; const timer = window.setInterval(() => setHour((v) => (v + .25) % 24), 8000); return () => window.clearInterval(timer); }, [clockRunning]);
   const pointer = useRef(null), lastPointer = useRef({ x: 0, y: 0 });
   const onPointerDown = (event) => { pointer.current = event.pointerId; lastPointer.current = { x: event.clientX, y: event.clientY }; event.currentTarget.setPointerCapture(event.pointerId); };
@@ -3723,6 +3748,16 @@ export default function Game({ initialProgress = 78 } = {}) {
       )
     ),
     started && h(React.Fragment, null,
+      h("button", {
+        type: "button",
+        className: "game-shop-shortcut",
+        onClick: openShop,
+        "aria-label": "פתיחת חנות ההרפתקנים, הנקודות והאי האישי"
+      },
+        h("span", { className: "game-shop-shortcut-icon", "aria-hidden": true }, "🛍️"),
+        h("span", { className: "game-shop-shortcut-label" }, "חנות"),
+        h("span", { className: "game-shop-shortcut-points" }, "★ " + shopSave.points.toLocaleString("he-IL"))
+      ),
       activeDockPanel && h("section", { className: "game-tool-panel hud-panel" + (activeDockPanel === "map" && mapExpanded ? " is-expanded" : ""), dir: "rtl", role: "region", "aria-label": "לוח מידע" },
         h("header", { className: "game-tool-panel-header" },
           h("strong", null, ({ map: "🗺️ מפה", weather: "🌦️ מזג אוויר", help: "❔ עזרה", buses: "🚌 מידע על אוטובוסים", missions: "🧭 משימות" })[activeDockPanel]),
@@ -3787,7 +3822,7 @@ export default function Game({ initialProgress = 78 } = {}) {
           ].map(([key, icon, label]) => h("button", {
             key, type: "button", title: label, "aria-label": label,
             className: "game-tool-icon" + (activeDockPanel === key ? " is-active" : ""),
-            onClick: () => { if (key === "shop") { setShopNotice(""); setShopOpen(true); setDockOpen(false); setActiveDockPanel(null); } else setActiveDockPanel((current) => current === key ? null : key); }
+            onClick: () => { if (key === "shop") openShop(); else setActiveDockPanel((current) => current === key ? null : key); }
           }, icon))
         ),
         h("button", {

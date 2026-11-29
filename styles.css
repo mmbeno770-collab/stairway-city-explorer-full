@@ -1567,3 +1567,70 @@ body { background: #b7e8ff; }
  .city-loading-shell { gap:10px; padding:14px 22px; }.city-loading-art-frame { max-height:56vh; }
  .city-loading-logo { width:46px;height:46px;flex-basis:46px; }
 }
+
+
+/* Persistent pastel shop shortcut keeps the current city session open. */
+.game-shop-shortcut {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  z-index: 46;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 7px 13px;
+  border: 1px solid rgba(255,255,255,.92);
+  border-radius: 15px;
+  color: #685579;
+  background: linear-gradient(115deg, rgba(255,232,239,.97), rgba(244,235,255,.97) 54%, rgba(226,250,237,.97));
+  box-shadow: 0 8px 24px rgba(46,47,74,.22), inset 0 1px 0 #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 950;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .16s ease, box-shadow .16s ease;
+}
+.game-shop-shortcut:hover { transform: translateY(-2px); box-shadow: 0 11px 28px rgba(46,47,74,.27), inset 0 1px 0 #fff; }
+.game-shop-shortcut:active { transform: scale(.97); }
+.game-shop-shortcut:focus-visible { outline: 3px solid #e8c7f1; outline-offset: 3px; }
+.game-shop-shortcut-icon { display: grid; place-items: center; width: 27px; height: 27px; border-radius: 9px; background: rgba(255,255,255,.78); font-size: 17px; }
+.game-shop-shortcut-points { padding: 5px 8px; border: 1px solid rgba(222,194,136,.5); border-radius: 9px; color: #99753e; background: rgba(255,255,255,.72); font-size: 10px; font-variant-numeric: tabular-nums; }
+
+.shop-overlay { z-index: 90; }
+.shop-return-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: auto;
+  min-width: 132px;
+  height: 42px;
+  padding: 0 15px;
+  border-radius: 13px;
+  color: #765a8b;
+  background: rgba(255,255,255,.9);
+  font-size: 12px;
+  font-weight: 950;
+  white-space: nowrap;
+}
+.shop-return-note { margin: 6px 0 0; color: #82758e; font-size: 11px; line-height: 1.5; font-weight: 700; }
+
+@media (max-width: 700px) {
+  .game-shop-shortcut {
+    top: max(10px, env(safe-area-inset-top));
+    right: max(9px, env(safe-area-inset-right));
+    min-height: 39px;
+    gap: 6px;
+    padding: 5px 9px;
+    border-radius: 13px;
+    font-size: 11px;
+  }
+  .game-shop-shortcut-icon { width: 25px; height: 25px; font-size: 16px; }
+  .game-shop-shortcut-points { padding: 4px 6px; font-size: 9px; }
+  .shop-return-button { min-width: 116px; height: 38px; padding: 0 10px; font-size: 11px; }
+  .shop-return-note { max-width: 190px; font-size: 9px; }
+}

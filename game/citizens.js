@@ -2070,7 +2070,12 @@ export function Citizens({ world, cars, helis, airVehicles, elevatorCars, active
     }
   });
 
-  useFrame(({ clock }, dt) => {
+  const headUpdateClock = useRef(0);
+  useFrame(({ clock }, rawDt) => {
+    headUpdateClock.current += Math.min(rawDt, .1);
+    if (headUpdateClock.current < 1 / 30) return;
+    const dt = Math.min(headUpdateClock.current, .05);
+    headUpdateClock.current = 0;
     const player = playerPositionRef?.current;
     const now = clock.elapsedTime;
     for (let index = 0; index < sim.walkers.length; index++) {
@@ -2115,9 +2120,12 @@ function CitizenSpeechBubble({ person, playerPositionRef }) {
   const livesLabel = useRef(null);
   const bubbleAnchor = useRef(null);
   const healthAnchor = useRef(null);
+  const lastUiUpdate = useRef(0);
   useFrame(({ clock }) => {
     if (bubbleAnchor.current) bubbleAnchor.current.position.set(person.x, person.y + 2.22, person.z);
     if (healthAnchor.current) healthAnchor.current.position.set(person.x, person.y + 2.52, person.z);
+    if (clock.elapsedTime - lastUiUpdate.current < .12) return;
+    lastUiUpdate.current = clock.elapsedTime;
     const element = bubble.current;
     if (element) {
       const visible = !person.hidden && !!person.bubbleText && person.bubbleUntil > clock.elapsedTime;

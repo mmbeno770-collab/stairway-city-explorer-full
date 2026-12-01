@@ -19,10 +19,24 @@ function gameLoadingManifest() {
       };
       includeChunk(gameEntry);
 
-      const files = [...included].map((fileName) => ({
-        file: fileName,
-        size: new TextEncoder().encode(bundle[fileName].code).length
-      })).sort((a, b) => a.file.localeCompare(b.file));
+      // Vite emits module workers as standalone JS assets. Preload the city worker
+      // with the rest of the game so its code is ready when the map generation starts.
+      const workerAssets = Object.values(bundle).filter((item) =>
+        item.type === "asset" &&
+        /world-generation\\.worker/i.test(`${item.name || ""} ${item.fileName}`)
+      );
+      const files = [
+        ...[...included].map((fileName) => ({
+          file: fileName,
+          size: new TextEncoder().encode(bundle[fileName].code).length
+        })),
+        ...workerAssets.map((item) => ({
+          file: item.fileName,
+          size: new TextEncoder().encode(
+            typeof item.source === "string" ? item.source : new TextDecoder().decode(item.source)
+          ).length
+        }))
+      ].sort((a, b) => a.file.localeCompare(b.file));
       const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
 
       this.emitFile({

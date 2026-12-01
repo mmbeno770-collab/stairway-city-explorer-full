@@ -1041,8 +1041,8 @@ function makeCitizens(world, cars, helis, airVehicles, collider, islandHomes = [
   return { walkers, drivers, airPilots, heliPilots, socialSeats, busStops, all: [...walkers, ...drivers, ...airPilots, ...heliPilots] };
 }
 
-export function Citizens({ world, cars, helis, airVehicles, elevatorCars, activeVehicleRef, citizensRef, conversationRef, playerPositionRef, doorStatesRef, onDoorToggle, onAmbientSpeak, hour = 14, weather = "clear", busInfoRef, islandHomes = [] }) {
-  const collider = useMemo(() => new Collider(world.boxes), [world]);
+export function Citizens({ world, collider: sharedCollider, cars, helis, airVehicles, elevatorCars, activeVehicleRef, citizensRef, conversationRef, playerPositionRef, doorStatesRef, onDoorToggle, onAmbientSpeak, hour = 14, weather = "clear", busInfoRef, islandHomes = [] }) {
+  const collider = useMemo(() => sharedCollider || new Collider(world.boxes), [sharedCollider, world]);
   const sim = useMemo(() => makeCitizens(world, cars, helis, airVehicles, collider, islandHomes), [world, cars, helis, airVehicles, collider, islandHomes]);
   const homeSigns = useMemo(() => {
     const seen = new Set(), signs = [];

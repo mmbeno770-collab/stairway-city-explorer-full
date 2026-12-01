@@ -4,7 +4,7 @@ function gameLoadingManifest() {
     generateBundle(_options, bundle) {
       const chunks = Object.values(bundle).filter((item) => item.type === "chunk");
       const gameEntry = chunks.find((chunk) =>
-        String(chunk.facadeModuleId || "").replace(/\\\\/g, "/").endsWith("/game/Game.js")
+        String(chunk.facadeModuleId || "").replace(/\\/g, "/").endsWith("/game/Game.js")
       );
       if (!gameEntry) return;
 
@@ -23,7 +23,7 @@ function gameLoadingManifest() {
       // with the rest of the game so its code is ready when the map generation starts.
       const workerAssets = Object.values(bundle).filter((item) =>
         item.type === "asset" &&
-        /world-generation\\.worker/i.test(`${item.name || ""} ${item.fileName}`)
+        /world-generation\.worker/i.test(`${item.name || ""} ${item.fileName}`)
       );
       const files = [
         ...[...included].map((fileName) => ({

@@ -507,6 +507,20 @@ function BusArrivalBoard({ busInfoRef, embedded = false }) {
   );
 }
 
+function getKeyboardInputCode(event) {
+  if (event.code) return event.code;
+  const key = String(event.key || "").toLowerCase();
+  const fallbackCodes = {
+    w: "KeyW", a: "KeyA", s: "KeyS", d: "KeyD",
+    arrowup: "ArrowUp", arrowdown: "ArrowDown",
+    arrowleft: "ArrowLeft", arrowright: "ArrowRight",
+    " ": "Space", shift: "ShiftLeft",
+    f: "KeyF", g: "KeyG", h: "KeyH", c: "KeyC",
+    q: "KeyQ", e: "KeyE", escape: "Escape"
+  };
+  return fallbackCodes[key] || "";
+}
+
 function readMoveAxes(keys, joystick = { x: 0, y: 0 }) {
   const horizontal = Number(keys.has("KeyD") || keys.has("ArrowRight")) - Number(keys.has("KeyA") || keys.has("ArrowLeft")) + (joystick.x || 0);
   const forward = Number(keys.has("KeyW") || keys.has("ArrowUp")) - Number(keys.has("KeyS") || keys.has("ArrowDown")) + (joystick.y || 0);
@@ -3737,28 +3751,51 @@ export default function Game({ initialProgress = 78 } = {}) {
   useEffect(() => {
     const down = (event) => {
       if (!started) return;
+      const code = getKeyboardInputCode(event);
+      const target = event.target;
+      const isChat = target instanceof HTMLElement && target.closest(".npc-chat-panel");
       if (shopOpen) {
         input.current.keys.clear();
-        if (event.code === "Escape") {
+        if (code === "Escape") {
           setShopOpen(false);
           event.preventDefault();
         }
         return;
       }
-      if (event.target instanceof HTMLElement && event.target.closest(".npc-chat-panel")) {
-        if (event.code === "Escape") { closeConversation(); event.preventDefault(); }
+      if (isChat) {
+        if (code === "Escape") { closeConversation(); event.preventDefault(); }
         return;
       }
-      if (event.target instanceof HTMLElement && event.target.closest(".game-tool-panel, .elevator-dialog")) return;
-      input.current.keys.add(event.code);
-      if ((event.code === "KeyF" || String(event.key).toLowerCase() === "f") && !event.repeat) input.current.action = true;
-      if ((event.code === "KeyG" || String(event.key).toLowerCase() === "g") && !event.repeat) { input.current.pickup = true; event.preventDefault(); }
-      if ((event.code === "KeyH" || String(event.key).toLowerCase() === "h") && !event.repeat) { input.current.throw = true; event.preventDefault(); }
-      if (event.code === "Space" || event.code.startsWith("Arrow")) event.preventDefault();
+      const isEditable = target instanceof HTMLElement
+        && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+      if (isEditable) return;
+      if (target instanceof HTMLElement && target.closest(".game-tool-panel, .elevator-dialog")) return;
+      if (code) input.current.keys.add(code);
+      if (code === "KeyF" && !event.repeat) input.current.action = true;
+      if (code === "KeyG" && !event.repeat) { input.current.pickup = true; event.preventDefault(); }
+      if (code === "KeyH" && !event.repeat) { input.current.throw = true; event.preventDefault(); }
+      if (code === "Space" || code.startsWith("Arrow")) event.preventDefault();
     };
-    const up = (event) => input.current.keys.delete(event.code), blur = () => input.current.keys.clear();
-    window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", blur);
-    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); };
+    const up = (event) => {
+      const code = getKeyboardInputCode(event);
+      if (code) input.current.keys.delete(code);
+    };
+    const blur = () => {
+      input.current.keys.clear();
+      input.current.joy = { x: 0, y: 0 };
+      input.current.up = false;
+      input.current.down = false;
+      input.current.sneak = false;
+    };
+    // Capture phase keeps movement keys reliable even when the canvas itself is not focused.
+    document.addEventListener("keydown", down, true);
+    document.addEventListener("keyup", up, true);
+    window.addEventListener("blur", blur);
+    return () => {
+      document.removeEventListener("keydown", down, true);
+      document.removeEventListener("keyup", up, true);
+      window.removeEventListener("blur", blur);
+    };
   }, [started, closeConversation, shopOpen]);
   useEffect(() => { if (!clockRunning) return; const timer = window.setInterval(() => setHour((v) => (v + .25) % 24), 8000); return () => window.clearInterval(timer); }, [clockRunning]);
   const pointer = useRef(null), lastPointer = useRef({ x: 0, y: 0 });
@@ -3773,6 +3810,17 @@ export default function Game({ initialProgress = 78 } = {}) {
   }, []);
   const joyMove = (event) => { const el = joyRef.current; if (!el || !(event.buttons || event.pointerType === "touch")) return; const r = el.getBoundingClientRect(); let x = (event.clientX - r.left - r.width / 2) / (r.width / 2), y = (event.clientY - r.top - r.height / 2) / (r.height / 2), l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } input.current.joy = { x, y: -y }; setKnob({ x, y }); };
   const joyEnd = () => { input.current.joy = { x: 0, y: 0 }; setKnob({ x: 0, y: 0 }); };
+  const pressMoveKey = (event, code) => {
+    event.preventDefault();
+    event.stopPropagation();
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional on older devices. */ }
+    input.current.keys.add(code);
+  };
+  const releaseMoveKey = (event, code) => {
+    event.preventDefault();
+    event.stopPropagation();
+    input.current.keys.delete(code);
+  };
   return h("div", { id: "scene-root", className: "game-root", dir: "rtl" },
     h("div", { className: "game-canvas", onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onWheel: (e) => { input.current.zoom += e.deltaY * .005; } },
       started && generatedCity && h(Canvas, { shadows: quality === "high", dpr: quality === "high" ? Math.min(window.devicePixelRatio || 1, 1.4) : quality === "balanced" ? Math.min(window.devicePixelRatio || 1, 1.15) : Math.min(window.devicePixelRatio || 1, 1), camera: { fov: 60, near: .1, far: 600 }, gl: { antialias: true, powerPreference: "high-performance" }, onCreated: ({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.12; gl.setClearColor(environment.skyColor); setSceneProgress((current) => Math.max(current, 96)); setSceneStatus("מפעילים את מנוע התלת־ממד..."); } },
@@ -3951,6 +3999,19 @@ export default function Game({ initialProgress = 78 } = {}) {
       h("span", { className: "joy-direction down", "aria-hidden": true }, "↓"),
       h("span", { className: "joy-direction left", "aria-hidden": true }, "←"),
       h("div", { className: "joy-knob", style: { transform: `translate(${knob.x * 34}px, ${knob.y * 34}px)` } })),
+    !shopOpen && h("div", { className: "move-pad", dir: "ltr", "aria-label": "כפתורי תנועה" },
+      ...[
+        ["KeyW", "↑", "move-pad-up", "קדימה"],
+        ["KeyA", "←", "move-pad-left", "שמאלה"],
+        ["KeyS", "↓", "move-pad-down", "אחורה"],
+        ["KeyD", "→", "move-pad-right", "ימינה"]
+      ].map(([code, label, className, description]) => h("button", {
+        key: code, type: "button", className, "aria-label": description,
+        onPointerDown: (event) => pressMoveKey(event, code),
+        onPointerUp: (event) => releaseMoveKey(event, code),
+        onPointerCancel: (event) => releaseMoveKey(event, code),
+        onLostPointerCapture: (event) => releaseMoveKey(event, code)
+      }, label)),
     h("button", { className: "jump-btn", onPointerDown: (e) => { e.stopPropagation(); input.current.keys.add(mode === "cable-ladder" || mode === "cable" ? "ArrowUp" : "Space"); }, onPointerUp: () => { input.current.keys.delete(mode === "cable-ladder" || mode === "cable" ? "ArrowUp" : "Space"); }, onPointerCancel: () => { input.current.keys.delete(mode === "cable-ladder" || mode === "cable" ? "ArrowUp" : "Space"); } }, mode === "heli" || mode === "airVehicle" || mode === "swim" ? "עלייה" : mode === "car" || mode === "boat" || mode === "dolphin" ? "בלימה" : mode === "cable-ladder" ? "טיפוס ↑" : mode === "cable" ? "קדימה ↑" : "קפיצה"),
     h("button", { type: "button", className: "item-action-btn pickup-touch-btn", onPointerDown: (e) => e.stopPropagation(), onClick: () => { input.current.pickup = true; }, "aria-label": "הרמה או הנחה של ארגז" }, "G · הרמה"),
     h("button", { type: "button", className: "item-action-btn throw-touch-btn", onPointerDown: (e) => e.stopPropagation(), onClick: () => { input.current.throw = true; }, "aria-label": "זריקת הארגז שמוחזק" }, "H · זריקה"),

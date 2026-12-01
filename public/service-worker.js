@@ -1,4 +1,4 @@
-const CACHE_NAME = "stairway-city-adventure-missions-20261128-v9";
+const CACHE_NAME = "stairway-city-adventure-missions-20261201-v10";
 const SHELL = [
   "./",
   "./manifest.webmanifest",
@@ -26,6 +26,15 @@ self.addEventListener("fetch", (event) => {
     }).catch(() => caches.match("./")));
     return;
   }
+
+  if (url.pathname.endsWith("/game-load-manifest.json")) {
+    event.respondWith(fetch(new Request(request, { cache: "no-store" })).then((response) => {
+      if (response.ok) caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone()));
+      return response;
+    }).catch(() => caches.match(request)));
+    return;
+  }
+
   event.respondWith(caches.match(request).then((cached) => cached || fetch(request).then((response) => {
     if (response.ok) caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone()));
     return response;

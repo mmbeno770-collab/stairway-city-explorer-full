@@ -2118,8 +2118,8 @@ function isPortablePickup(item) {
     && (item.mass || 0) <= 2.5;
 }
 
-function Player({ world, helis, cars, boats, marine, divingRef, airVehicles, elevatorCars, activeVehicleRef, wantedRef, input, onLoc, onPrompt, onMode, onHud, onPoliceStatus, onNpcSpeak, doorStatesRef, toggleDoor, onElevatorMenu, cableRide, cableCurve, elevatorMenuRef, quality, environment, citizensRef, conversationRef, playerPositionRef, heldItemRef, wildlifeRef, onWildlifeEvent, onIslandVisit, onTalk, boatRaceRef, onBoatRaceFinish, onCaveCollect, collectedCaveIds = [], shopOwned = [], onSpeedChange }) {
-  const col = useMemo(() => new Collider(world.boxes), [world]);
+function Player({ world, collider: sharedCollider, helis, cars, boats, marine, divingRef, airVehicles, elevatorCars, activeVehicleRef, wantedRef, input, onLoc, onPrompt, onMode, onHud, onPoliceStatus, onNpcSpeak, doorStatesRef, toggleDoor, onElevatorMenu, cableRide, cableCurve, elevatorMenuRef, quality, environment, citizensRef, conversationRef, playerPositionRef, heldItemRef, wildlifeRef, onWildlifeEvent, onIslandVisit, onTalk, boatRaceRef, onBoatRaceFinish, onCaveCollect, collectedCaveIds = [], shopOwned = [], onSpeedChange }) {
+  const col = useMemo(() => sharedCollider || new Collider(world.boxes), [sharedCollider, world]);
   const pickupItems = useMemo(() => world.interactables.filter((item) => item.type === "pickup"), [world]);
   const rig = useMemo(() => ({}), []);
   const { camera } = useThree();
@@ -3437,6 +3437,7 @@ export default function Game({ initialProgress = 78 } = {}) {
     }
   }, [world, generatedCity]);
 
+  const worldCollider = useMemo(() => world === EMPTY_WORLD ? null : new Collider(world.boxes), [world]);
   const boats = marine.boats;
   const cableCurve = useMemo(() => makeCableCurve(), []);
   const input = useRef({ keys: new Set(), drag: { dx: 0, dy: 0 }, lastDrag: -10, zoom: 0, joy: { x: 0, y: 0 }, action: false, up: false, down: false, closeTalk: false, elevatorFloor: null, pickup: false, throw: false, sneak: false });
@@ -3800,8 +3801,8 @@ export default function Game({ initialProgress = 78 } = {}) {
         h(DoorSet, { world, doorStates }), ...elevatorCars.map((car) => h(ElevatorModel, { key: car.layout.id, layout: car.layout, y: car.y, moving: car.moving })),
         h(Helicopters, { helis }), h(Cars, { cars }), h(PolicePursuitVisual, { wantedRef }), h(ParkingModels, { airVehicles }),
         h(PickupProps, { items: world.interactables.filter((item) => item.type === "pickup"), heldItemRef, playerPositionRef, collectedIds: shopSave.caveFindIds }),
-        h(Citizens, { world, cars, helis, airVehicles, elevatorCars, activeVehicleRef, citizensRef, conversationRef, playerPositionRef, doorStatesRef: doorRef, onDoorToggle: toggleDoor, onAmbientSpeak: speakAmbientNpc, hour, weather, busInfoRef, islandHomes: marine.islands.find(island => island.isResidential)?.homes || [] }),
-        h(Player, { world, helis, cars, boats, marine, divingRef, airVehicles, elevatorCars, activeVehicleRef, wantedRef, input, onLoc: setLoc, onPrompt: setPrompt, onMode: setMode, onHud: setHud, onPoliceStatus: setPoliceStatus, onNpcSpeak: speakNpc, onSpeedChange: reportSpeed, doorStatesRef: doorRef, toggleDoor, onElevatorMenu: setElevatorMenu, cableRide, cableCurve, quality, environment, citizensRef, conversationRef, playerPositionRef, heldItemRef, wildlifeRef, onWildlifeEvent: completeWildlifeMission, onIslandVisit: awardIslandVisit, onTalk: beginConversation, boatRaceRef, onBoatRaceFinish: awardBoatRace, onCaveCollect: awardCaveDiscovery, collectedCaveIds: shopSave.caveFindIds, shopOwned: shopSave.ownedItems })
+        h(Citizens, { world, collider: worldCollider, cars, helis, airVehicles, elevatorCars, activeVehicleRef, citizensRef, conversationRef, playerPositionRef, doorStatesRef: doorRef, onDoorToggle: toggleDoor, onAmbientSpeak: speakAmbientNpc, hour, weather, busInfoRef, islandHomes: marine.islands.find(island => island.isResidential)?.homes || [] }),
+        h(Player, { world, collider: worldCollider, helis, cars, boats, marine, divingRef, airVehicles, elevatorCars, activeVehicleRef, wantedRef, input, onLoc: setLoc, onPrompt: setPrompt, onMode: setMode, onHud: setHud, onPoliceStatus: setPoliceStatus, onNpcSpeak: speakNpc, onSpeedChange: reportSpeed, doorStatesRef: doorRef, toggleDoor, onElevatorMenu: setElevatorMenu, cableRide, cableCurve, quality, environment, citizensRef, conversationRef, playerPositionRef, heldItemRef, wildlifeRef, onWildlifeEvent: completeWildlifeMission, onIslandVisit: awardIslandVisit, onTalk: beginConversation, boatRaceRef, onBoatRaceFinish: awardBoatRace, onCaveCollect: awardCaveDiscovery, collectedCaveIds: shopSave.caveFindIds, shopOwned: shopSave.ownedItems })
       )
     ),
     h("div", { className: "hud-panel hud-loc" }, h("span", { className: "hud-dot" }), loc),

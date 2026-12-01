@@ -3303,7 +3303,78 @@ export default function Game({ initialProgress = 78 } = {}) {
   const started = true;
   const [sceneReady, setSceneReady] = useState(false);
   const [sceneProgress, setSceneProgress] = useState(() => Math.min(99, Math.max(1, Number(initialProgress) || 78)));
+  const [sceneStatus, setSceneStatus] = useState("מכינים את העולם התלת־ממדי...");
+  const [worldBuildError, setWorldBuildError] = useState("");
+  const [generatedCity, setGeneratedCity] = useState(null);
   const [cityPreview, setCityPreview] = useState(readLiveCityPreview);
+
+  useEffect(() => {
+    let active = true;
+    let worker = null;
+    let fallbackTimer = 0;
+
+    const generateOnMainThread = (reason) => {
+      if (!active) return;
+      setSceneStatus(reason || "מכינים את מפת העיר...");
+      fallbackTimer = window.setTimeout(() => {
+        if (!active) return;
+        try {
+          setGeneratedCity(generateWorld(7));
+          setSceneStatus("המפה מוכנה. מחברים את האיים...");
+        } catch (error) {
+          if (active) setWorldBuildError(String(error?.message || error || "לא הצלחנו ליצור את מפת העיר"));
+        }
+      }, 0);
+    };
+
+    setSceneProgress((current) => Math.max(current, 80));
+    setSceneStatus("בודקים אם מפת העיר כבר שמורה במכשיר...");
+
+    if (typeof Worker === "undefined") {
+      generateOnMainThread("מכינים את מפת העיר במכשיר הזה...");
+    } else {
+      try {
+        worker = new Worker(new URL("./world-generation.worker.js", import.meta.url), { type: "module" });
+        worker.onmessage = (event) => {
+          if (!active) return;
+          const message = event.data || {};
+          if (message.type === "progress") {
+            setSceneProgress((current) => Math.max(current, Math.min(87, Number(message.progress) || 80)));
+            if (message.message) setSceneStatus(message.message);
+            return;
+          }
+          if (message.type === "ready" && message.world) {
+            setGeneratedCity(message.world);
+            setSceneStatus(message.cached ? "טוענים את העיר השמורה שלך..." : "העיר נבנתה. מחברים את השכונות והאיים...");
+            return;
+          }
+          if (message.type === "error") {
+            worker?.terminate();
+            worker = null;
+            generateOnMainThread("משלימים את בניית העיר...");
+          }
+        };
+        worker.onerror = (event) => {
+          event.preventDefault?.();
+          worker?.terminate();
+          worker = null;
+          generateOnMainThread("ממשיכים להכין את העיר...");
+        };
+        worker.postMessage({ seed: 7 });
+      } catch {
+        worker?.terminate();
+        worker = null;
+        generateOnMainThread("מכינים את מפת העיר במכשיר הזה...");
+      }
+    }
+
+    return () => {
+      active = false;
+      window.clearTimeout(fallbackTimer);
+      worker?.terminate();
+    };
+  }, []);
+
   const baseMarine = useMemo(() => started ? createMarineWorld() : EMPTY_MARINE, [started]);
   const localIsland = useMemo(() => {
     if (!started || !shopSave.customIsland) return null;
@@ -3325,8 +3396,12 @@ export default function Game({ initialProgress = 78 } = {}) {
     return { ...baseMarine, islands };
   }, [started, baseMarine, multiplayer.remoteIslands, localIsland]);
   const world = useMemo(() => {
-    if (!started) return EMPTY_WORLD;
-    const city = generateWorld(7);
+    if (!started || !generatedCity) return EMPTY_WORLD;
+    const city = {
+      ...generatedCity,
+      boxes: [...generatedCity.boxes],
+      interactables: [...generatedCity.interactables]
+    };
     city.islands = marine.islands;
     city.boxes.push(...createIslandCollisionBoxes(marine.islands));
     city.boxes.push(...createAdventureMissionColliders(city, marine));
@@ -3354,10 +3429,13 @@ export default function Game({ initialProgress = 78 } = {}) {
     city.interactables.push(...(marine.sleds||[]).map(sled => ({ ...sled, type: "sled" })));
     city.interactables.push(...(marine.jetSkis||[]).map(jetSki => ({ ...jetSki, type: "jetSki" })));
     return city;
-  }, [started, marine]);
+  }, [started, generatedCity, marine]);
   useEffect(() => {
-    setSceneProgress((current) => Math.max(current, 88));
-  }, [world]);
+    if (generatedCity) {
+      setSceneProgress((current) => Math.max(current, 88));
+      setSceneStatus("מסדרים את העיר, האיים והמבנים...");
+    }
+  }, [world, generatedCity]);
 
   const boats = marine.boats;
   const cableCurve = useMemo(() => makeCableCurve(), []);
@@ -3689,13 +3767,14 @@ export default function Game({ initialProgress = 78 } = {}) {
   const handleSceneReady = useCallback((preview) => {
     if (preview) setCityPreview(preview);
     setSceneProgress(100);
+    setSceneStatus("העיר מוכנה!");
     setSceneReady(true);
   }, []);
   const joyMove = (event) => { const el = joyRef.current; if (!el || !(event.buttons || event.pointerType === "touch")) return; const r = el.getBoundingClientRect(); let x = (event.clientX - r.left - r.width / 2) / (r.width / 2), y = (event.clientY - r.top - r.height / 2) / (r.height / 2), l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } input.current.joy = { x, y: -y }; setKnob({ x, y }); };
   const joyEnd = () => { input.current.joy = { x: 0, y: 0 }; setKnob({ x: 0, y: 0 }); };
   return h("div", { id: "scene-root", className: "game-root", dir: "rtl" },
     h("div", { className: "game-canvas", onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onWheel: (e) => { input.current.zoom += e.deltaY * .005; } },
-      started && h(Canvas, { shadows: quality === "high", dpr: quality === "high" ? Math.min(window.devicePixelRatio || 1, 1.4) : quality === "balanced" ? Math.min(window.devicePixelRatio || 1, 1.15) : Math.min(window.devicePixelRatio || 1, 1), camera: { fov: 60, near: .1, far: 600 }, gl: { antialias: true, powerPreference: "high-performance" }, onCreated: ({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.12; gl.setClearColor(environment.skyColor); setSceneProgress((current) => Math.max(current, 96)); } },
+      started && generatedCity && h(Canvas, { shadows: quality === "high", dpr: quality === "high" ? Math.min(window.devicePixelRatio || 1, 1.4) : quality === "balanced" ? Math.min(window.devicePixelRatio || 1, 1.15) : Math.min(window.devicePixelRatio || 1, 1), camera: { fov: 60, near: .1, far: 600 }, gl: { antialias: true, powerPreference: "high-performance" }, onCreated: ({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.12; gl.setClearColor(environment.skyColor); setSceneProgress((current) => Math.max(current, 96)); setSceneStatus("מפעילים את מנוע התלת־ממד..."); } },
         h(FirstSceneFrame, { onReady: handleSceneReady }),
         h("color", { attach: "background", args: [environment.skyColor] }), h("fog", { attach: "fog", args: [environment.fogColor, environment.fogNear, environment.fogFar] }),
          h(UnderwaterAtmosphere, { enabled: mode === "swim" || mode === "dolphin", fogColor: environment.fogColor, fogNear: environment.fogNear, fogFar: environment.fogFar }),
@@ -3886,13 +3965,17 @@ export default function Game({ initialProgress = 78 } = {}) {
             h("p", null, "עיר שלמה של הרפתקאות")
           )
         ),
+        worldBuildError ? h("div", { className:"city-loading-error", role:"alert" },
+          h("p", null, "לא הצלחנו להכין את העיר."),
+          h("button", { type:"button", onClick:() => window.location.reload() }, "נסה לטעון מחדש")
+        ) : null,
         h("div", { className:"city-loading-art-frame" },
           h("img", { src:cityPreview || "./city-loading-panorama.svg", alt:cityPreview ? "צילום פנורמי אמיתי מתוך העיר התלת־ממדית" : "תצוגת טעינה של העיר", draggable:false }),
           h("span", { className:"city-loading-art-label" }, cityPreview ? "צילום מתוך העיר האמיתית במשחק" : "תצוגה מקדימה של העיר")
         ),
         h("footer", { className:"city-loading-footer" },
           h("div", { className:"city-loading-progress-line" },
-            h("span", null, sceneProgress < 88 ? "בונים את הרחובות, האיים והתושבים..." : sceneProgress < 96 ? "מפעילים את מנוע התלת־ממד..." : "מציגים את התמונה הראשונה של העיר..."),
+            h("span", null, sceneStatus || (sceneProgress < 88 ? "בונים את הרחובות, האיים והתושבים..." : sceneProgress < 96 ? "מפעילים את מנוע התלת־ממד..." : "מציגים את התמונה הראשונה של העיר...")),
             h("strong", null, sceneProgress + "%")
           ),
           h("div", { className:"city-loading-progress-track" }, h("span", { style:{ width:sceneProgress + "%" } })),

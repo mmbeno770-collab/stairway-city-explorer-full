@@ -1634,3 +1634,50 @@ body { background: #b7e8ff; }
   .shop-return-button { min-width: 116px; height: 38px; padding: 0 10px; font-size: 11px; }
   .shop-return-note { max-width: 190px; font-size: 9px; }
 }
+
+/* Reliable on-screen movement pad for touch devices. */
+.move-pad {
+  position: absolute;
+  z-index: 100001;
+  left: max(16px, env(safe-area-inset-left));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: none;
+  grid-template-columns: repeat(3, 50px);
+  grid-template-rows: repeat(3, 50px);
+  gap: 5px;
+  direction: ltr;
+  touch-action: none;
+  user-select: none;
+}
+.move-pad button {
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  border: 1px solid var(--hud-border);
+  border-radius: 14px;
+  background: rgba(9, 24, 34, .88);
+  color: var(--hud-fg);
+  box-shadow: 0 5px 18px rgba(0, 0, 0, .28);
+  font-size: 22px;
+  font-weight: 900;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.move-pad button:active {
+  background: var(--hud-accent);
+  color: var(--hud-accent-fg);
+}
+.move-pad-up { grid-column: 2; grid-row: 1; }
+.move-pad-left { grid-column: 1; grid-row: 2; }
+.move-pad-down { grid-column: 2; grid-row: 2; }
+.move-pad-right { grid-column: 3; grid-row: 2; }
+
+@media (pointer: coarse), (max-width: 900px) {
+  .joy { display: none; }
+  .move-pad { display: grid; }
+}
+
+/* The loading veil must never intercept controls after the 3D scene is live. */
+.game-city-loading { pointer-events: none; }
+.game-city-loading .city-loading-error { pointer-events: auto; }

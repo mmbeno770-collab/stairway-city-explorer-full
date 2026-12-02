@@ -249,11 +249,12 @@ const defs=[
  ['תנין','🐊','שחיין מצוין בתעלות',6.3,4.9,0x456a4a]
 ];
 const realAnimalAssets=[
- {url:'https://cdn.3dassets.dev/assets/30195/v1/model.glb',label:'African lion',target:[1.4,1.55,3.15],seat:1.5},
- {url:'https://cdn.3dassets.dev/assets/30214/v1/model.glb',label:'Silverback gorilla',target:[1.7,1.55,2.2],seat:1.52},
- {url:'https://vinish-models.pages.dev/farm-animals/bull.glb',label:'Bull',target:[1.55,1.52,2.75],seat:1.48},
- {url:'https://cdn.3dassets.dev/assets/30200/v1/model.glb',label:'Bengal tiger',target:[1.32,1.3,3.2],seat:1.26},
- {url:'https://cdn.3dassets.dev/assets/6557/v1/model.glb',label:'Nile crocodile',target:[1.55,.82,4.2],seat:.78}
+ // Uniform scale preserves each downloaded model's original anatomy and proportions.
+ {url:'https://cdn.3dassets.dev/assets/30195/v1/model.glb',label:'African lion',scale:.91,seat:1.22,riderScale:.62,saddleWidth:.58,saddleLength:.72},
+ {url:'https://cdn.3dassets.dev/assets/30214/v1/model.glb',label:'Silverback gorilla',scale:1.05,seat:1.28,riderScale:.64,saddleWidth:.9,saddleLength:.78},
+ {url:'https://vinish-models.pages.dev/farm-animals/bull.glb',label:'Bull',scale:1.08,seat:1.38,riderScale:.64,saddleWidth:.82,saddleLength:.98},
+ {url:'https://cdn.3dassets.dev/assets/30200/v1/model.glb',label:'Bengal tiger',scale:1.02,seat:1.12,riderScale:.58,saddleWidth:.54,saddleLength:.72},
+ {url:'https://cdn.3dassets.dev/assets/6557/v1/model.glb',label:'Nile crocodile',scale:.85,seat:.61,riderScale:.5,saddleWidth:.76,saddleLength:1.35}
 ];
 const realAnimalLoader=new GLTFLoader();
 const animalAssetCache=[];
@@ -271,13 +272,13 @@ function makeRealAnimalVisual(source,index){
  const model=cloneSkinned(source);
  model.updateMatrixWorld(true);
  const bounds=new THREE.Box3().setFromObject(model);
- const size=bounds.getSize(new THREE.Vector3());
  const center=bounds.getCenter(new THREE.Vector3());
- const sx=asset.target[0]/Math.max(size.x,.001);
- const sy=asset.target[1]/Math.max(size.y,.001);
- const sz=asset.target[2]/Math.max(size.z,.001);
- model.scale.set(sx,sy,sz);
- model.position.set(-center.x*sx,-bounds.min.y*sy,-center.z*sz);
+ const scale=asset.scale;
+ // GLB sources are already upright (+Y) and face forward (+Z). Keep one scale
+ // factor on every axis so lions and tigers do not become unnaturally wide.
+ model.scale.setScalar(scale);
+ model.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);
+ model.updateMatrixWorld(true);
  model.traverse(o=>{
   if(o.isMesh){o.castShadow=true;o.receiveShadow=true;
    if(o.material){o.material.side=THREE.DoubleSide;}
@@ -287,15 +288,17 @@ function makeRealAnimalVisual(source,index){
  return root;
 }
 function makeMountSaddle(parent,index,seat){
- const width=[1.1,1.35,1.25,1.05,1.0][index];
- const length=[.9,1.0,1.15,.9,1.8][index];
- const blanket=new THREE.Mesh(new THREE.BoxGeometry(width,.14,length),mat(index===3?0x873b29:0x80512e));
- blanket.position.set(0,seat-.12,-.12);blanket.castShadow=true;parent.add(blanket);
- const trim=new THREE.Mesh(new THREE.BoxGeometry(width+.12,.045,length+.12),mat(0xc29a55,.55,.25));
- trim.position.set(0,seat-.025,-.12);parent.add(trim);
+ const asset=realAnimalAssets[index],width=asset.saddleWidth,length=asset.saddleLength;
+ // A soft, oval riding blanket sits more naturally than the old square block saddle.
+ const blanket=new THREE.Mesh(new THREE.SphereGeometry(1,24,14),mat(index===3?0x873b29:0x80512e));
+ blanket.scale.set(width*.5,.075,length*.5);
+ blanket.position.set(0,seat-.055,-.08);blanket.castShadow=true;parent.add(blanket);
+ const centerPatch=new THREE.Mesh(new THREE.SphereGeometry(1,18,10),mat(0xc29a55,.72,.12));
+ centerPatch.scale.set(width*.23,.018,length*.31);
+ centerPatch.position.set(0,seat+.012,-.08);parent.add(centerPatch);
  for(const side of [-1,1]){
-  const strap=new THREE.Mesh(new THREE.BoxGeometry(.08,.72,.1),mat(0x69452d));
-  strap.position.set(side*width*.44,seat-.43,.17);strap.rotation.z=side*.08;parent.add(strap);
+  const strap=new THREE.Mesh(new THREE.BoxGeometry(.055,.4,.075),mat(0x69452d));
+  strap.position.set(side*width*.37,seat-.24,.1);strap.rotation.z=side*.06;parent.add(strap);
  }
 }
 function createMount(i){
@@ -305,7 +308,7 @@ function createMount(i){
  g.visible=i===0;
  const seat=realAnimalAssets[i].seat;
  makeMountSaddle(g,i,seat);
- const boy=makeBoy(g,seat+.02);boy.name='rider';boy.scale.setScalar(.69);
+ const boy=makeBoy(g,seat+.02);boy.name='rider';boy.scale.setScalar(realAnimalAssets[i].riderScale);
  g.userData.boy=boy;g.userData.seat=seat;
  mounts.push(g);carrier.add(g);
  realAnimalLoader.load(realAnimalAssets[i].url,gltf=>{

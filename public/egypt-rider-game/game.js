@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 const $ = id => document.getElementById(id);
@@ -15,9 +16,17 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
-scene.add(new THREE.HemisphereLight(0xfff0d7,0x80613b,1.8));
-const sun = new THREE.DirectionalLight(0xffe4b0,2.2);
+renderer.toneMappingExposure = 0.98;
+// Add a soft studio-style environment so textured GLB animals receive natural
+// reflections and readable mid-tones instead of looking flat or overly dark.
+const pmremGenerator = new THREE.PMREMGenerator(renderer);
+const animalEnvironment = new RoomEnvironment();
+scene.environment = pmremGenerator.fromScene(animalEnvironment, 0.04).texture;
+scene.environmentIntensity = 0.72;
+animalEnvironment.dispose();
+pmremGenerator.dispose();
+scene.add(new THREE.HemisphereLight(0xfff0d7,0x80613b,1.45));
+const sun = new THREE.DirectionalLight(0xffe4b0,2.35);
 sun.position.set(-75,105,55); sun.castShadow=true; sun.shadow.mapSize.set(3072,3072);
 sun.shadow.camera.left=-80; sun.shadow.camera.right=80; sun.shadow.camera.top=80; sun.shadow.camera.bottom=-80; scene.add(sun);
 
@@ -280,8 +289,22 @@ function makeRealAnimalVisual(source,index){
  model.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);
  model.updateMatrixWorld(true);
  model.traverse(o=>{
-  if(o.isMesh){o.castShadow=true;o.receiveShadow=true;
-   if(o.material){o.material.side=THREE.DoubleSide;}
+  if(o.isMesh){
+   o.castShadow=true;
+   o.receiveShadow=true;
+   const materials=Array.isArray(o.material)?o.material:[o.material];
+   for(const material of materials){
+    if(!material)continue;
+    // Keep the GLB's authored textures while using front-face normals and
+    // moderate environment reflections for cleaner, more natural shading.
+    material.side=THREE.FrontSide;
+    if('envMapIntensity' in material)material.envMapIntensity=.85;
+    if(material.isMeshStandardMaterial||material.isMeshPhysicalMaterial){
+     material.roughness=Math.max(.42,material.roughness??.7);
+     material.metalness=Math.min(.06,material.metalness??0);
+    }
+    material.needsUpdate=true;
+   }
   }
  });
  const root=new THREE.Group();root.add(model);

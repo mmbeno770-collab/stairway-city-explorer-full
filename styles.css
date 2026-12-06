@@ -1641,7 +1641,7 @@ body { background: #b7e8ff; }
   z-index: 100050;
   left: max(16px, env(safe-area-inset-left));
   bottom: max(16px, env(safe-area-inset-bottom));
-  display: none;
+  display: grid;
   grid-template-columns: repeat(3, 60px);
   grid-template-rows: repeat(3, 60px);
   gap: 6px;
@@ -1682,7 +1682,14 @@ body { background: #b7e8ff; }
 
 @media (pointer: coarse), (max-width: 900px) {
   .joy { display: none; }
-  .game-root .move-pad { display: grid; }
+}
+@media (min-width: 901px) {
+  .game-root .move-pad {
+    grid-template-columns: repeat(3, 52px);
+    grid-template-rows: repeat(3, 52px);
+    gap: 5px;
+  }
+  .game-root .move-pad button { width: 52px; height: 52px; font-size: 24px; }
 }
 @media (max-width: 420px) {
   .game-root .move-pad {

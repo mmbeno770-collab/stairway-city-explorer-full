@@ -2,7 +2,7 @@ import { generateWorld } from "./world.js";
 
 const WORLD_CACHE_DB = "stairway-city-world-cache";
 const WORLD_CACHE_STORE = "generated-worlds";
-const WORLD_CACHE_KEY = "mainland-seed-7-schema-1";
+const WORLD_CACHE_KEY = "mainland-seed-7-schema-2";
 
 function openWorldDatabase() {
   if (typeof indexedDB === "undefined") return Promise.reject(new Error("IndexedDB is unavailable"));

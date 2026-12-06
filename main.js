@@ -19,64 +19,30 @@ class GameErrorBoundary extends React.Component {
   }
 }
 
-async function preloadGameFiles(onProgress) {
-  try {
-    const manifestResponse = await fetch(new URL("./game-load-manifest.json", document.baseURI), { cache: "no-cache" });
-    if (!manifestResponse.ok) return false;
+let gameModulePromise;
+function importGameModuleWithTimeout(timeoutMs = 30000) {
+  return new Promise((resolve, reject) => {
+    const timeout = window.setTimeout(() => {
+      reject(new Error("טעינת מנוע המשחק נמשכה יותר מדי זמן. בדוק את החיבור ונסה שוב."));
+    }, timeoutMs);
 
-    const manifest = await manifestResponse.json();
-    const files = Array.isArray(manifest.files) ? manifest.files : [];
-    const totalBytes = Number(manifest.totalBytes) || files.reduce((sum, file) => sum + (Number(file.size) || 0), 0);
-    if (!files.length || totalBytes <= 0) return false;
-
-    let loadedBytes = 0;
-    let lastProgress = -1;
-    const publishProgress = () => {
-      const progress = Math.min(72, Math.floor((loadedBytes / totalBytes) * 72));
-      if (progress !== lastProgress) {
-        lastProgress = progress;
-        onProgress(progress, "מורידים את קובצי המשחק...");
-      }
-    };
-
-    publishProgress();
-    await Promise.all(files.map(async (file) => {
-      const response = await fetch(new URL(file.file, document.baseURI), { cache: "force-cache" });
-      if (!response.ok) throw new Error(`טעינת קובץ משחק נכשלה: ${file.file}`);
-
-      if (!response.body?.getReader) {
-        const data = await response.arrayBuffer();
-        loadedBytes += data.byteLength;
-        publishProgress();
-        return;
-      }
-
-      const reader = response.body.getReader();
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        loadedBytes += value.byteLength;
-        publishProgress();
-      }
-    }));
-
-    onProgress(72, "קובצי המשחק ירדו. מכינים את העיר...");
-    return true;
-  } catch (error) {
-    console.warn("Game bundle progress preload was unavailable; falling back to the browser module loader.", error);
-    return false;
-  }
+    import("./game/Game.js").then((module) => {
+      window.clearTimeout(timeout);
+      resolve(module);
+    }).catch((error) => {
+      window.clearTimeout(timeout);
+      reject(error);
+    });
+  });
 }
 
-let gameModulePromise;
 function loadGameModule(onProgress = () => {}) {
   if (!gameModulePromise) {
-    gameModulePromise = (async () => {
-      const measuredDownload = await preloadGameFiles(onProgress);
-      const module = await import("./game/Game.js");
-      onProgress(measuredDownload ? 78 : 74, "קובצי המשחק מוכנים. בונים את העולם התלת־ממדי...");
+    onProgress(12, "טוענים ישירות את מנוע התלת־ממד...");
+    gameModulePromise = importGameModuleWithTimeout().then((module) => {
+      onProgress(78, "מנוע המשחק מוכן. בונים את העולם התלת־ממדי...");
       return module;
-    })().catch((error) => {
+    }).catch((error) => {
       gameModulePromise = null;
       throw error;
     });

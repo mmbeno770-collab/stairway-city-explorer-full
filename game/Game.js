@@ -3326,9 +3326,16 @@ export default function Game({ initialProgress = 78 } = {}) {
     let active = true;
     let worker = null;
     let fallbackTimer = 0;
+    let workerTimeout = 0;
+    let generationFinished = false;
 
     const generateOnMainThread = (reason) => {
-      if (!active) return;
+      if (!active || generationFinished) return;
+      generationFinished = true;
+      window.clearTimeout(workerTimeout);
+      workerTimeout = 0;
+      worker?.terminate();
+      worker = null;
       setSceneStatus(reason || "מכינים את מפת העיר...");
       fallbackTimer = window.setTimeout(() => {
         if (!active) return;
@@ -3350,7 +3357,7 @@ export default function Game({ initialProgress = 78 } = {}) {
       try {
         worker = new Worker(new URL("./world-generation.worker.js", import.meta.url), { type: "module" });
         worker.onmessage = (event) => {
-          if (!active) return;
+          if (!active || generationFinished) return;
           const message = event.data || {};
           if (message.type === "progress") {
             setSceneProgress((current) => Math.max(current, Math.min(87, Number(message.progress) || 80)));
@@ -3358,26 +3365,28 @@ export default function Game({ initialProgress = 78 } = {}) {
             return;
           }
           if (message.type === "ready" && message.world) {
+            generationFinished = true;
+            window.clearTimeout(workerTimeout);
+            workerTimeout = 0;
             setGeneratedCity(message.world);
             setSceneStatus(message.cached ? "טוענים את העיר השמורה שלך..." : "העיר נבנתה. מחברים את השכונות והאיים...");
             return;
           }
           if (message.type === "error") {
-            worker?.terminate();
-            worker = null;
             generateOnMainThread("משלימים את בניית העיר...");
           }
         };
         worker.onerror = (event) => {
           event.preventDefault?.();
-          worker?.terminate();
-          worker = null;
           generateOnMainThread("ממשיכים להכין את העיר...");
         };
         worker.postMessage({ seed: 7 });
+        // A failed or stalled worker must not leave the player on the loading
+        // screen forever. Fall back to the same deterministic world generator.
+        workerTimeout = window.setTimeout(() => {
+          generateOnMainThread("יצירת המפה התעכבה. משלימים את בניית העיר...");
+        }, 45000);
       } catch {
-        worker?.terminate();
-        worker = null;
         generateOnMainThread("מכינים את מפת העיר במכשיר הזה...");
       }
     }
@@ -3385,6 +3394,7 @@ export default function Game({ initialProgress = 78 } = {}) {
     return () => {
       active = false;
       window.clearTimeout(fallbackTimer);
+      window.clearTimeout(workerTimeout);
       worker?.terminate();
     };
   }, []);

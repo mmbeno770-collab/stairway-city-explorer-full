@@ -507,23 +507,36 @@ function BusArrivalBoard({ busInfoRef, embedded = false }) {
   );
 }
 
+const MOVEMENT_KEY_CODES = new Set([
+  "KeyW", "KeyA", "KeyS", "KeyD",
+  "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+  "Numpad8", "Numpad4", "Numpad5", "Numpad6"
+]);
+
 function getKeyboardInputCode(event) {
-  if (event.code) return event.code;
+  const code = String(event.code || "");
+  if (code && code !== "Unidentified") return code;
   const key = String(event.key || "").toLowerCase();
   const fallbackCodes = {
     w: "KeyW", a: "KeyA", s: "KeyS", d: "KeyD",
+    ש: "KeyA", ד: "KeyS", ג: "KeyD", "'": "KeyW", "׳": "KeyW",
     arrowup: "ArrowUp", arrowdown: "ArrowDown",
     arrowleft: "ArrowLeft", arrowright: "ArrowRight",
     " ": "Space", shift: "ShiftLeft",
     f: "KeyF", g: "KeyG", h: "KeyH", c: "KeyC",
-    q: "KeyQ", e: "KeyE", escape: "Escape"
+    q: "KeyQ", e: "KeyE", escape: "Escape",
+    "8": "Numpad8", "4": "Numpad4", "5": "Numpad5", "6": "Numpad6"
   };
   return fallbackCodes[key] || "";
 }
 
 function readMoveAxes(keys, joystick = { x: 0, y: 0 }) {
-  const horizontal = Number(keys.has("KeyD") || keys.has("ArrowRight")) - Number(keys.has("KeyA") || keys.has("ArrowLeft")) + (joystick.x || 0);
-  const forward = Number(keys.has("KeyW") || keys.has("ArrowUp")) - Number(keys.has("KeyS") || keys.has("ArrowDown")) + (joystick.y || 0);
+  const right = keys.has("KeyD") || keys.has("ArrowRight") || keys.has("Numpad6");
+  const left = keys.has("KeyA") || keys.has("ArrowLeft") || keys.has("Numpad4");
+  const forwardKey = keys.has("KeyW") || keys.has("ArrowUp") || keys.has("Numpad8");
+  const backKey = keys.has("KeyS") || keys.has("ArrowDown") || keys.has("Numpad5");
+  const horizontal = Number(right) - Number(left) + (Number(joystick.x) || 0);
+  const forward = Number(forwardKey) - Number(backKey) + (Number(joystick.y) || 0);
   const length = Math.hypot(horizontal, forward);
   const scale = length > 1 ? 1 / length : 1;
   return { x: horizontal * scale, z: forward * scale };
@@ -3465,6 +3478,9 @@ export default function Game({ initialProgress = 78 } = {}) {
   const boats = marine.boats;
   const cableCurve = useMemo(() => makeCableCurve(), []);
   const input = useRef({ keys: new Set(), drag: { dx: 0, dy: 0 }, lastDrag: -10, zoom: 0, joy: { x: 0, y: 0 }, action: false, up: false, down: false, closeTalk: false, elevatorFloor: null, pickup: false, throw: false, sneak: false });
+  const movePointerKeys = useRef(new Map());
+  const moveTouchKeys = useRef(new Map());
+  const keyboardMoveKeys = useRef(new Set());
   const [loc, setLoc] = useState("ברחובות העיר");
   const [dockOpen, setDockOpen] = useState(false), [activeDockPanel, setActiveDockPanel] = useState(null), [mapExpanded, setMapExpanded] = useState(false);
   const [prompt, setPrompt] = useState(""), [hud, setHud] = useState(""), [mode, setMode] = useState("walk");
@@ -3758,6 +3774,12 @@ export default function Game({ initialProgress = 78 } = {}) {
     }) : current);
     setChatDraft("");
   };
+  const syncMoveKey = (code) => {
+    const heldByPointer = Array.from(movePointerKeys.current.values()).includes(code);
+    const heldByTouch = Array.from(moveTouchKeys.current.values()).includes(code);
+    const heldByKeyboard = keyboardMoveKeys.current.has(code);
+    if (!heldByPointer && !heldByTouch && !heldByKeyboard) input.current.keys.delete(code);
+  };
   useEffect(() => {
     const down = (event) => {
       if (!started) return;
@@ -3766,6 +3788,7 @@ export default function Game({ initialProgress = 78 } = {}) {
       const isChat = target instanceof HTMLElement && target.closest(".npc-chat-panel");
       if (shopOpen) {
         input.current.keys.clear();
+        keyboardMoveKeys.current.clear();
         if (code === "Escape") {
           setShopOpen(false);
           event.preventDefault();
@@ -3781,30 +3804,49 @@ export default function Game({ initialProgress = 78 } = {}) {
       if (isEditable) return;
       if (target instanceof HTMLElement && target.closest(".game-tool-panel, .elevator-dialog")) return;
       if (code) input.current.keys.add(code);
+      if (MOVEMENT_KEY_CODES.has(code)) keyboardMoveKeys.current.add(code);
       if (code === "KeyF" && !event.repeat) input.current.action = true;
       if (code === "KeyG" && !event.repeat) { input.current.pickup = true; event.preventDefault(); }
       if (code === "KeyH" && !event.repeat) { input.current.throw = true; event.preventDefault(); }
-      if (code === "Space" || code.startsWith("Arrow")) event.preventDefault();
+      if (code === "Space" || code.startsWith("Arrow") || code.startsWith("Numpad")) event.preventDefault();
     };
     const up = (event) => {
       const code = getKeyboardInputCode(event);
-      if (code) input.current.keys.delete(code);
+      if (!code) return;
+      if (MOVEMENT_KEY_CODES.has(code)) {
+        keyboardMoveKeys.current.delete(code);
+        syncMoveKey(code);
+      } else input.current.keys.delete(code);
     };
-    const blur = () => {
+    const releasePointer = (event) => {
+      const code = movePointerKeys.current.get(event.pointerId);
+      if (!code) return;
+      movePointerKeys.current.delete(event.pointerId);
+      syncMoveKey(code);
+    };
+    const clearHeldInput = () => {
       input.current.keys.clear();
       input.current.joy = { x: 0, y: 0 };
       input.current.up = false;
       input.current.down = false;
       input.current.sneak = false;
+      movePointerKeys.current.clear();
+      moveTouchKeys.current.clear();
+      keyboardMoveKeys.current.clear();
     };
-    // Capture phase keeps movement keys reliable even when the canvas itself is not focused.
     document.addEventListener("keydown", down, true);
     document.addEventListener("keyup", up, true);
-    window.addEventListener("blur", blur);
+    window.addEventListener("pointerup", releasePointer, true);
+    window.addEventListener("pointercancel", releasePointer, true);
+    window.addEventListener("blur", clearHeldInput);
+    document.addEventListener("visibilitychange", clearHeldInput);
     return () => {
       document.removeEventListener("keydown", down, true);
       document.removeEventListener("keyup", up, true);
-      window.removeEventListener("blur", blur);
+      window.removeEventListener("pointerup", releasePointer, true);
+      window.removeEventListener("pointercancel", releasePointer, true);
+      window.removeEventListener("blur", clearHeldInput);
+      document.removeEventListener("visibilitychange", clearHeldInput);
     };
   }, [started, closeConversation, shopOpen]);
   useEffect(() => { if (!clockRunning) return; const timer = window.setInterval(() => setHour((v) => (v + .25) % 24), 8000); return () => window.clearInterval(timer); }, [clockRunning]);
@@ -3823,13 +3865,33 @@ export default function Game({ initialProgress = 78 } = {}) {
   const pressMoveKey = (event, code) => {
     event.preventDefault();
     event.stopPropagation();
-    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional on older devices. */ }
+    if (Number.isFinite(event.pointerId)) {
+      movePointerKeys.current.set(event.pointerId, code);
+      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* The global pointer handlers provide a fallback. */ }
+    }
     input.current.keys.add(code);
   };
   const releaseMoveKey = (event, code) => {
     event.preventDefault();
     event.stopPropagation();
-    input.current.keys.delete(code);
+    if (Number.isFinite(event.pointerId)) movePointerKeys.current.delete(event.pointerId);
+    syncMoveKey(code);
+  };
+  const pressTouchMoveKey = (event, code) => {
+    event.preventDefault();
+    event.stopPropagation();
+    for (const touch of Array.from(event.changedTouches || [])) moveTouchKeys.current.set(touch.identifier, code);
+    input.current.keys.add(code);
+  };
+  const releaseTouchMoveKey = (event, code) => {
+    event.preventDefault();
+    event.stopPropagation();
+    for (const touch of Array.from(event.changedTouches || [])) moveTouchKeys.current.delete(touch.identifier);
+    syncMoveKey(code);
+  };
+  const tapMoveKey = (code) => {
+    input.current.keys.add(code);
+    window.setTimeout(() => syncMoveKey(code), 180);
   };
   return h("div", { id: "scene-root", className: "game-root", dir: "rtl" },
     h("div", { className: "game-canvas", onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onWheel: (e) => { input.current.zoom += e.deltaY * .005; } },
@@ -4020,7 +4082,11 @@ export default function Game({ initialProgress = 78 } = {}) {
         onPointerDown: (event) => pressMoveKey(event, code),
         onPointerUp: (event) => releaseMoveKey(event, code),
         onPointerCancel: (event) => releaseMoveKey(event, code),
-        onLostPointerCapture: (event) => releaseMoveKey(event, code)
+        onLostPointerCapture: (event) => releaseMoveKey(event, code),
+        onTouchStart: (event) => pressTouchMoveKey(event, code),
+        onTouchEnd: (event) => releaseTouchMoveKey(event, code),
+        onTouchCancel: (event) => releaseTouchMoveKey(event, code),
+        onClick: () => tapMoveKey(code)
       }, label)),
     h("button", { className: "jump-btn", onPointerDown: (e) => { e.stopPropagation(); input.current.keys.add(mode === "cable-ladder" || mode === "cable" ? "ArrowUp" : "Space"); }, onPointerUp: () => { input.current.keys.delete(mode === "cable-ladder" || mode === "cable" ? "ArrowUp" : "Space"); }, onPointerCancel: () => { input.current.keys.delete(mode === "cable-ladder" || mode === "cable" ? "ArrowUp" : "Space"); } }, mode === "heli" || mode === "airVehicle" || mode === "swim" ? "עלייה" : mode === "car" || mode === "boat" || mode === "dolphin" ? "בלימה" : mode === "cable-ladder" ? "טיפוס ↑" : mode === "cable" ? "קדימה ↑" : "קפיצה"),
     h("button", { type: "button", className: "item-action-btn pickup-touch-btn", onPointerDown: (e) => e.stopPropagation(), onClick: () => { input.current.pickup = true; }, "aria-label": "הרמה או הנחה של ארגז" }, "G · הרמה"),

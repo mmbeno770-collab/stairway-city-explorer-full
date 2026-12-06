@@ -1,4 +1,4 @@
-const CACHE_NAME = "stairway-city-adventure-missions-20261201-v10";
+const CACHE_NAME = "stairway-city-adventure-missions-20261206-v11";
 const SHELL = [
   "./",
   "./manifest.webmanifest",
@@ -29,6 +29,19 @@ self.addEventListener("fetch", (event) => {
 
   if (url.pathname.endsWith("/game-load-manifest.json")) {
     event.respondWith(fetch(new Request(request, { cache: "no-store" })).then((response) => {
+      if (response.ok) caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone()));
+      return response;
+    }).catch(() => caches.match(request)));
+    return;
+  }
+
+  // Stable public scripts and styles must refresh after a deployment. Vite's
+  // fingerprinted /assets files remain cache-first because their names change
+  // whenever their contents change.
+  const isStableCodeAsset = (request.destination === "script" || request.destination === "style")
+    && !/\/assets\//i.test(url.pathname);
+  if (isStableCodeAsset) {
+    event.respondWith(fetch(new Request(request, { cache: "no-cache" })).then((response) => {
       if (response.ok) caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone()));
       return response;
     }).catch(() => caches.match(request)));

@@ -35,99 +35,18 @@ const EMPTY_WORLD = {
   homes: [], wildlifeReserve: null, elevators: []
 };
 
-const CITY_PREVIEW_KEY = "stairway-city-live-preview-v1";
-
-function readLiveCityPreview() {
-  try {
-    const saved = window.localStorage.getItem(CITY_PREVIEW_KEY);
-    return saved?.startsWith("data:image/jpeg;base64,") ? saved : "";
-  } catch {
-    return "";
-  }
-}
-
-function captureLiveCityPreview(gl, scene) {
-  const width = 1200;
-  const height = 465;
-  const target = new THREE.WebGLRenderTarget(width, height, {
-    format: THREE.RGBAFormat,
-    type: THREE.UnsignedByteType,
-    depthBuffer: true,
-    stencilBuffer: false
-  });
-  target.texture.colorSpace = THREE.SRGBColorSpace;
-  target.texture.generateMipmaps = false;
-
-  const previewCamera = new THREE.PerspectiveCamera(48, width / height, 0.1, 1600);
-  previewCamera.position.set(0, 260, 430);
-  previewCamera.lookAt(48, 0, 0);
-
-  const previousTarget = gl.getRenderTarget();
-  const previousViewport = gl.getViewport(new THREE.Vector4());
-  const previousScissor = gl.getScissor(new THREE.Vector4());
-  const previousScissorTest = gl.getScissorTest();
-
-  try {
-    gl.setRenderTarget(target);
-    gl.setViewport(0, 0, width, height);
-    gl.setScissorTest(false);
-    gl.clear(true, true, true);
-    gl.render(scene, previewCamera);
-
-    const pixels = new Uint8Array(width * height * 4);
-    gl.readRenderTargetPixels(target, 0, 0, width, height, pixels);
-    const imageCanvas = document.createElement("canvas");
-    imageCanvas.width = width;
-    imageCanvas.height = height;
-    const context = imageCanvas.getContext("2d");
-    if (!context) return "";
-
-    const imageData = context.createImageData(width, height);
-    const rowBytes = width * 4;
-    for (let row = 0; row < height; row++) {
-      const sourceStart = (height - row - 1) * rowBytes;
-      imageData.data.set(pixels.subarray(sourceStart, sourceStart + rowBytes), row * rowBytes);
-    }
-    context.putImageData(imageData, 0, 0);
-
-    const preview = imageCanvas.toDataURL("image/jpeg", 0.76);
-    try {
-      window.localStorage.setItem(CITY_PREVIEW_KEY, preview);
-    } catch {
-      // Keep the current game playable even when local storage is full or disabled.
-    }
-    return preview;
-  } finally {
-    gl.setRenderTarget(previousTarget);
-    gl.setViewport(previousViewport);
-    gl.setScissor(previousScissor);
-    gl.setScissorTest(previousScissorTest);
-    target.dispose();
-  }
-}
-
 function FirstSceneFrame({ onReady }) {
-  const { gl, scene } = useThree();
   const reported = useRef(false);
-  const renderedFrames = useRef(0);
 
   useFrame(() => {
     if (reported.current) return;
-    renderedFrames.current += 1;
-    if (renderedFrames.current < 5) return;
     reported.current = true;
-
-    let preview = "";
-    try {
-      preview = captureLiveCityPreview(gl, scene);
-    } catch (error) {
-      console.warn("Could not capture the live city loading image:", error);
-    }
-    window.requestAnimationFrame(() => onReady(preview));
+    // Reveal the interactive 3D scene as soon as its first normal frame is painted.
+    window.requestAnimationFrame(() => onReady());
   });
+
   return null;
 }
-
 
 function PolicePursuitVisual({ wantedRef }) {
   const roots = useRef([]);
@@ -3333,7 +3252,6 @@ export default function Game({ initialProgress = 78 } = {}) {
   const [sceneStatus, setSceneStatus] = useState("מכינים את העולם התלת־ממדי...");
   const [worldBuildError, setWorldBuildError] = useState("");
   const [generatedCity, setGeneratedCity] = useState(null);
-  const [cityPreview, setCityPreview] = useState(readLiveCityPreview);
 
   useEffect(() => {
     let active = true;
@@ -3854,8 +3772,7 @@ export default function Game({ initialProgress = 78 } = {}) {
   const onPointerDown = (event) => { pointer.current = event.pointerId; lastPointer.current = { x: event.clientX, y: event.clientY }; event.currentTarget.setPointerCapture(event.pointerId); };
   const onPointerMove = (event) => { if (pointer.current !== event.pointerId) return; input.current.drag.dx += event.clientX - lastPointer.current.x; input.current.drag.dy += event.clientY - lastPointer.current.y; input.current.lastDrag = performance.now() / 1000; lastPointer.current = { x: event.clientX, y: event.clientY }; };
   const onPointerUp = (event) => { if (pointer.current === event.pointerId) pointer.current = null; };
-  const handleSceneReady = useCallback((preview) => {
-    if (preview) setCityPreview(preview);
+  const handleSceneReady = useCallback(() => {
     setSceneProgress(100);
     setSceneStatus("העיר מוכנה!");
     setSceneReady(true);
@@ -4108,13 +4025,12 @@ export default function Game({ initialProgress = 78 } = {}) {
           h("p", null, "לא הצלחנו להכין את העיר."),
           h("button", { type:"button", onClick:() => window.location.reload() }, "נסה לטעון מחדש")
         ) : null,
-        h("div", { className:"city-loading-art-frame" },
-          h("img", { src:cityPreview || "./city-loading-panorama.svg", alt:cityPreview ? "צילום פנורמי אמיתי מתוך העיר התלת־ממדית" : "תצוגת טעינה של העיר", draggable:false }),
-          h("span", { className:"city-loading-art-label" }, cityPreview ? "צילום מתוך העיר האמיתית במשחק" : "תצוגה מקדימה של העיר")
+        h("div", { className:"city-loading-art-frame", style:{ display:"grid", placeItems:"center", color:"#6e5a82", fontWeight:800 } },
+          "מפעילים את העולם התלת־ממדי..."
         ),
         h("footer", { className:"city-loading-footer" },
           h("div", { className:"city-loading-progress-line" },
-            h("span", null, sceneStatus || (sceneProgress < 88 ? "בונים את הרחובות, האיים והתושבים..." : sceneProgress < 96 ? "מפעילים את מנוע התלת־ממד..." : "מציגים את התמונה הראשונה של העיר...")),
+            h("span", null, sceneStatus || (sceneProgress < 88 ? "בונים את הרחובות, האיים והתושבים..." : sceneProgress < 96 ? "מפעילים את מנוע התלת־ממד..." : "מציגים את העולם התלת־ממדי...")),
             h("strong", null, sceneProgress + "%")
           ),
           h("div", { className:"city-loading-progress-track" }, h("span", { style:{ width:sceneProgress + "%" } })),

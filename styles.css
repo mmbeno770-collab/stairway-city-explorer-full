@@ -1636,37 +1636,44 @@ body { background: #b7e8ff; }
 }
 
 /* Reliable on-screen movement pad for touch devices. */
-.move-pad {
+.game-root .move-pad {
   position: absolute;
-  z-index: 100001;
+  z-index: 100050;
   left: max(16px, env(safe-area-inset-left));
   bottom: max(16px, env(safe-area-inset-bottom));
   display: none;
-  grid-template-columns: repeat(3, 50px);
-  grid-template-rows: repeat(3, 50px);
-  gap: 5px;
+  grid-template-columns: repeat(3, 60px);
+  grid-template-rows: repeat(3, 60px);
+  gap: 6px;
   direction: ltr;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  pointer-events: auto;
 }
-.move-pad button {
-  width: 50px;
-  height: 50px;
+.game-root .move-pad button {
+  width: 60px;
+  height: 60px;
   padding: 0;
   border: 1px solid var(--hud-border);
-  border-radius: 14px;
-  background: rgba(9, 24, 34, .88);
+  border-radius: 16px;
+  background: rgba(9, 24, 34, .92);
   color: var(--hud-fg);
-  box-shadow: 0 5px 18px rgba(0, 0, 0, .28);
-  font-size: 22px;
+  box-shadow: 0 5px 18px rgba(0, 0, 0, .3);
+  font-size: 27px;
   font-weight: 900;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  pointer-events: auto;
+  cursor: pointer;
 }
-.move-pad button:active {
+.game-root .move-pad button:active {
   background: var(--hud-accent);
   color: var(--hud-accent-fg);
+  transform: scale(.96);
 }
 .move-pad-up { grid-column: 2; grid-row: 1; }
 .move-pad-left { grid-column: 1; grid-row: 2; }
@@ -1675,7 +1682,17 @@ body { background: #b7e8ff; }
 
 @media (pointer: coarse), (max-width: 900px) {
   .joy { display: none; }
-  .move-pad { display: grid; }
+  .game-root .move-pad { display: grid; }
+}
+@media (max-width: 420px) {
+  .game-root .move-pad {
+    left: max(10px, env(safe-area-inset-left));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    grid-template-columns: repeat(3, 54px);
+    grid-template-rows: repeat(3, 54px);
+    gap: 5px;
+  }
+  .game-root .move-pad button { width: 54px; height: 54px; border-radius: 14px; }
 }
 
 /* The loading veil must never intercept controls after the 3D scene is live. */

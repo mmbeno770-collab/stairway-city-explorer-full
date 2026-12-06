@@ -19,17 +19,6 @@ class GameErrorBoundary extends React.Component {
   }
 }
 
-const CITY_PREVIEW_KEY = "stairway-city-live-preview-v1";
-
-function readCityPreview() {
-  try {
-    const saved = window.localStorage.getItem(CITY_PREVIEW_KEY);
-    return saved?.startsWith("data:image/jpeg;base64,") ? saved : "";
-  } catch {
-    return "";
-  }
-}
-
 async function preloadGameFiles(onProgress) {
   try {
     const manifestResponse = await fetch(new URL("./game-load-manifest.json", document.baseURI), { cache: "no-cache" });
@@ -100,7 +89,6 @@ function FastGameBoot() {
   const [loadError, setLoadError] = useState("");
   const [loadProgress, setLoadProgress] = useState(0);
   const [loadMessage, setLoadMessage] = useState("מתחילים לטעון את קובצי העיר...");
-  const [cityPreview] = useState(readCityPreview);
 
   const reportLoadProgress = useCallback((progress, message) => {
     setLoadProgress((current) => Math.max(current, Math.round(progress)));
@@ -152,9 +140,8 @@ function FastGameBoot() {
           React.createElement("p", null, "עיר שלמה של הרפתקאות")
         )
       ),
-      React.createElement("div", { className:"city-loading-art-frame" },
-        React.createElement("img", { src:cityPreview || "./city-loading-panorama.svg", alt:cityPreview ? "צילום פנורמי אמיתי מתוך העיר התלת־ממדית" : "תצוגת טעינה של העיר", draggable:false }),
-        React.createElement("span", { className:"city-loading-art-label" }, cityPreview ? "צילום מתוך העיר האמיתית במשחק" : "תצוגה מקדימה של העיר")
+      React.createElement("div", { className:"city-loading-art-frame", style:{ display:"grid", placeItems:"center", color:"#6e5a82", fontWeight:800 } },
+        "טוענים את העולם התלת־ממדי..."
       ),
       React.createElement("footer", { className:"city-loading-footer" },
         React.createElement("div", { className:"city-loading-progress-line" },

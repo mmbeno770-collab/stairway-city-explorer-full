@@ -2,7 +2,7 @@ import { generateWorld } from "./world.js";
 
 const WORLD_CACHE_DB = "stairway-city-world-cache";
 const WORLD_CACHE_STORE = "generated-worlds";
-const WORLD_CACHE_KEY = "mainland-seed-7-schema-1";
+const WORLD_CACHE_KEY = "mainland-seed-7-schema-3";
 
 function openWorldDatabase() {
   if (typeof indexedDB === "undefined") return Promise.reject(new Error("IndexedDB is unavailable"));
@@ -62,7 +62,7 @@ self.addEventListener("message", async (event) => {
     const cached = await readCachedWorld();
     if (cached && Array.isArray(cached.boxes) && Array.isArray(cached.buildings)) {
       // Reuse the already-built city, but move the player to the clear central plaza.
-      cached.spawn = [0, .2, 0];
+      cached.spawn = [0, .2, -5];
       self.postMessage({ type: "ready", world: cached, cached: true });
       saveCachedWorld(cached).catch((error) => {
         self.postMessage({ type: "cache-warning", message: error?.message || "שמירת נקודת ההתחלה נכשלה" });

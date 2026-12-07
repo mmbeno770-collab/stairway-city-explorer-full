@@ -3769,9 +3769,45 @@ export default function Game({ initialProgress = 78 } = {}) {
   }, [started, closeConversation, shopOpen]);
   useEffect(() => { if (!clockRunning) return; const timer = window.setInterval(() => setHour((v) => (v + .25) % 24), 8000); return () => window.clearInterval(timer); }, [clockRunning]);
   const pointer = useRef(null), lastPointer = useRef({ x: 0, y: 0 });
-  const onPointerDown = (event) => { pointer.current = event.pointerId; lastPointer.current = { x: event.clientX, y: event.clientY }; event.currentTarget.setPointerCapture(event.pointerId); };
-  const onPointerMove = (event) => { if (pointer.current !== event.pointerId) return; input.current.drag.dx += event.clientX - lastPointer.current.x; input.current.drag.dy += event.clientY - lastPointer.current.y; input.current.lastDrag = performance.now() / 1000; lastPointer.current = { x: event.clientX, y: event.clientY }; };
-  const onPointerUp = (event) => { if (pointer.current === event.pointerId) pointer.current = null; };
+  const pointerGesture = useRef(null);
+  const onPointerDown = (event) => {
+    pointer.current = event.pointerId;
+    lastPointer.current = { x: event.clientX, y: event.clientY };
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const isTouchMove = event.pointerType === "touch" && event.clientX < bounds.left + bounds.width * .55;
+    pointerGesture.current = isTouchMove
+      ? { id: event.pointerId, mode: "move", startX: event.clientX, startY: event.clientY }
+      : { id: event.pointerId, mode: "camera" };
+    if (isTouchMove) {
+      event.preventDefault();
+      input.current.joy = { x: 0, y: 0 };
+    }
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Pointer capture is not available in every embedded browser. */ }
+  };
+  const onPointerMove = (event) => {
+    if (pointer.current !== event.pointerId) return;
+    const gesture = pointerGesture.current;
+    if (gesture?.id === event.pointerId && gesture.mode === "move") {
+      const radius = 58;
+      const dx = (event.clientX - gesture.startX) / radius;
+      const dy = (gesture.startY - event.clientY) / radius;
+      const length = Math.hypot(dx, dy);
+      const scale = length > 1 ? 1 / length : 1;
+      input.current.joy = { x: dx * scale, y: dy * scale };
+      return;
+    }
+    input.current.drag.dx += event.clientX - lastPointer.current.x;
+    input.current.drag.dy += event.clientY - lastPointer.current.y;
+    input.current.lastDrag = performance.now() / 1000;
+    lastPointer.current = { x: event.clientX, y: event.clientY };
+  };
+  const onPointerUp = (event) => {
+    if (pointer.current === event.pointerId) pointer.current = null;
+    if (pointerGesture.current?.id === event.pointerId) {
+      if (pointerGesture.current.mode === "move") input.current.joy = { x: 0, y: 0 };
+      pointerGesture.current = null;
+    }
+  };
   const handleSceneReady = useCallback(() => {
     setSceneProgress(100);
     setSceneStatus("העיר מוכנה!");
@@ -3812,7 +3848,7 @@ export default function Game({ initialProgress = 78 } = {}) {
   };
   return h("div", { id: "scene-root", className: "game-root", dir: "rtl" },
     h("div", { className: "game-canvas", onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onWheel: (e) => { input.current.zoom += e.deltaY * .005; } },
-      started && generatedCity && h(Canvas, { shadows: quality === "high", dpr: quality === "high" ? Math.min(window.devicePixelRatio || 1, 1.4) : quality === "balanced" ? Math.min(window.devicePixelRatio || 1, 1.15) : Math.min(window.devicePixelRatio || 1, 1), camera: { fov: 60, near: .1, far: 600 }, gl: { antialias: true, powerPreference: "high-performance" }, onCreated: ({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.12; gl.setClearColor(environment.skyColor); setSceneProgress((current) => Math.max(current, 96)); setSceneStatus("מפעילים את מנוע התלת־ממד..."); } },
+      started && generatedCity && h(Canvas, { frameloop: "always", shadows: quality === "high", dpr: quality === "high" ? Math.min(window.devicePixelRatio || 1, 1.4) : quality === "balanced" ? Math.min(window.devicePixelRatio || 1, 1.15) : Math.min(window.devicePixelRatio || 1, 1), camera: { fov: 60, near: .1, far: 600 }, gl: { antialias: true, powerPreference: "high-performance" }, onCreated: ({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.12; gl.setClearColor(environment.skyColor); setSceneProgress((current) => Math.max(current, 96)); setSceneStatus("מפעילים את מנוע התלת־ממד..."); } },
         h(FirstSceneFrame, { onReady: handleSceneReady }),
         h("color", { attach: "background", args: [environment.skyColor] }), h("fog", { attach: "fog", args: [environment.fogColor, environment.fogNear, environment.fogFar] }),
          h(UnderwaterAtmosphere, { enabled: mode === "swim" || mode === "dolphin", fogColor: environment.fogColor, fogNear: environment.fogNear, fogFar: environment.fogFar }),

@@ -1,4 +1,4 @@
-const CACHE_NAME = "stairway-city-adventure-missions-20261206-v11";
+const CACHE_NAME = "stairway-city-adventure-missions-20261207-v12";
 const SHELL = [
   "./",
   "./manifest.webmanifest",

@@ -259,11 +259,11 @@ const defs=[
 ];
 const realAnimalAssets=[
  // Uniform scale preserves each downloaded model's original anatomy and proportions.
- {url:'https://cdn.3dassets.dev/assets/30195/v1/model.glb',label:'African lion',scale:.91,seat:1.22,riderScale:.62,saddleWidth:.58,saddleLength:.72},
- {url:'https://cdn.3dassets.dev/assets/30214/v1/model.glb',label:'Silverback gorilla',scale:1.05,seat:1.28,riderScale:.64,saddleWidth:.9,saddleLength:.78},
- {url:'https://vinish-models.pages.dev/farm-animals/bull.glb',label:'Bull',scale:1.08,seat:1.38,riderScale:.64,saddleWidth:.82,saddleLength:.98},
- {url:'https://cdn.3dassets.dev/assets/30200/v1/model.glb',label:'Bengal tiger',scale:1.02,seat:1.12,riderScale:.58,saddleWidth:.54,saddleLength:.72},
- {url:'https://cdn.3dassets.dev/assets/6557/v1/model.glb',label:'Nile crocodile',scale:.85,seat:.61,riderScale:.5,saddleWidth:.76,saddleLength:1.35}
+ {url:'https://cdn.3dassets.dev/assets/30195/v1/model.glb',label:'African lion',scale:.91,seat:1.32,riderScale:.62,saddleWidth:.58,saddleLength:.72},
+ {url:'https://cdn.3dassets.dev/assets/30214/v1/model.glb',label:'Silverback gorilla',scale:1.05,seat:1.38,riderScale:.64,saddleWidth:.9,saddleLength:.78},
+ {url:'https://vinish-models.pages.dev/farm-animals/bull.glb',label:'Bull',scale:1.08,seat:1.49,riderScale:.64,saddleWidth:.82,saddleLength:.98},
+ {url:'https://cdn.3dassets.dev/assets/30200/v1/model.glb',label:'Bengal tiger',scale:1.02,seat:1.21,riderScale:.58,saddleWidth:.54,saddleLength:.72},
+ {url:'https://cdn.3dassets.dev/assets/6557/v1/model.glb',label:'Nile crocodile',scale:.85,seat:.66,riderScale:.5,saddleWidth:.76,saddleLength:1.35}
 ];
 const realAnimalLoader=new GLTFLoader();
 const animalAssetCache=[];
@@ -283,10 +283,10 @@ function makeRealAnimalVisual(source,index){
  const bounds=new THREE.Box3().setFromObject(model);
  const center=bounds.getCenter(new THREE.Vector3());
  const scale=asset.scale;
- // GLB sources are already upright (+Y) and face forward (+Z). Keep one scale
- // factor on every axis so lions and tigers do not become unnaturally wide.
- model.scale.setScalar(scale);
- model.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);
+ // Keep the original width and length, while making each animal subtly taller.
+ const heightScale=1.08;
+ model.scale.set(scale,scale*heightScale,scale);
+ model.position.set(-center.x*scale,-bounds.min.y*scale*heightScale,-center.z*scale);
  model.updateMatrixWorld(true);
  model.traverse(o=>{
   if(o.isMesh){
@@ -368,6 +368,61 @@ function emitDust(){
  puff.mesh.position.set(carrier.position.x-Math.sin(carrier.rotation.y)*1.45,.18+carrier.position.y,carrier.position.z-Math.cos(carrier.rotation.y)*1.45);
  puff.mesh.scale.setScalar(.22);puff.mesh.material.opacity=.28;
 }
+// A short golden-blue vortex marks a successful capture without showing harm.
+const captureEffects=[];
+function createCaptureEffect(position){
+ const group=new THREE.Group();
+ group.position.copy(position);
+ group.position.y+=.12;
+ world.add(group);
+ const goldGlow=new THREE.MeshBasicMaterial({color:0xffd477,transparent:true,opacity:.95,depthWrite:false});
+ const blueGlow=new THREE.MeshBasicMaterial({color:0x8ce5e1,transparent:true,opacity:.8,depthWrite:false});
+ const ringA=new THREE.Mesh(new THREE.TorusGeometry(.58,.052,8,36),goldGlow);
+ ringA.rotation.x=Math.PI/2;
+ const ringB=new THREE.Mesh(new THREE.TorusGeometry(.4,.035,8,32),blueGlow);
+ ringB.rotation.set(.7,.2,.35);
+ const flash=new THREE.Mesh(new THREE.SphereGeometry(.22,12,10),new THREE.MeshBasicMaterial({color:0xfff1bd,transparent:true,opacity:.7,depthWrite:false}));
+ group.add(ringA,ringB,flash);
+ const sparks=[];
+ for(let i=0;i<16;i++){
+  const material=new THREE.MeshBasicMaterial({color:i%3===0?0x8ce5e1:0xffd477,transparent:true,opacity:1,depthWrite:false});
+  const mesh=new THREE.Mesh(new THREE.SphereGeometry(.055+(i%3)*.012,7,6),material);
+  const angle=i/16*Math.PI*2, radius=.28+(i%4)*.045;
+  mesh.position.set(Math.cos(angle)*radius,.2+(i%5)*.075,Math.sin(angle)*radius);
+  group.add(mesh);
+  sparks.push({mesh,angle,radius,speed:.55+(i%5)*.11,rise:.55+(i%4)*.16,phase:i*.8});
+ }
+ captureEffects.push({group,ringA,ringB,flash,sparks,age:0,duration:.82,goldGlow,blueGlow});
+}
+function updateCaptureEffects(dt,t){
+ for(let i=captureEffects.length-1;i>=0;i--){
+  const effect=captureEffects[i];
+  effect.age+=dt;
+  const progress=Math.min(1,effect.age/effect.duration);
+  const fade=1-progress;
+  effect.ringA.scale.setScalar(.58+progress*1.75);
+  effect.ringB.scale.setScalar(.72+progress*1.28);
+  effect.ringA.rotation.z+=dt*2.8;
+  effect.ringB.rotation.y+=dt*3.6;
+  effect.goldGlow.opacity=fade*.95;
+  effect.blueGlow.opacity=fade*.8;
+  const pulse=Math.sin(progress*Math.PI);
+  effect.flash.scale.setScalar(.35+pulse*2.2);
+  effect.flash.material.opacity=fade*pulse*.8;
+  for(const spark of effect.sparks){
+   const travel=progress*spark.speed;
+   const angle=spark.angle+progress*2.6+Math.sin(t*4+spark.phase)*.12;
+   spark.mesh.position.set(Math.cos(angle)*(spark.radius+travel),.2+spark.rise*progress,Math.sin(angle)*(spark.radius+travel));
+   spark.mesh.scale.setScalar(Math.max(.02,1-progress));
+   spark.mesh.material.opacity=fade;
+  }
+  if(progress>=1){
+   world.remove(effect.group);
+   effect.group.traverse(o=>{if(o.material)o.material.dispose();if(o.geometry)o.geometry.dispose();});
+   captureEffects.splice(i,1);
+  }
+ }
+}
 // The plague of wild beasts: free-roaming copies of the same high-detail GLB animals.
 const wildHerd=[];
 const herdSpawns=[[-34,-48,0],[-22,-48,1],[-4,-47,3],[18,-47,2],[39,-46,4],[-87,-18,1],[86,-17,3],[-86,18,4],[85,23,0],[-81,54,2],[-47,62,3],[-8,64,4],[34,64,0],[63,58,1],[62,31,2],[52,8,3],[-28,36,4],[8,40,0],[31,43,1],[75,-49,2]];
@@ -447,6 +502,7 @@ function groundHeight(x,z){
  return height;
 }
 const clock=new THREE.Clock();const cameraTarget=new THREE.Vector3();
+let captureShake=0;
 let cameraMode='auto',cameraYaw=Math.PI,cameraYawOffset=0,cameraPitch=.53,cameraDistance=29,draggingCamera=false,lastPointerX=0,lastPointerY=0;
 function setCameraMode(mode){
  if(mode==='manual'&&cameraMode!=='manual'){const dx=camera.position.x-cameraTarget.x,dy=camera.position.y-cameraTarget.y,dz=camera.position.z-cameraTarget.z;cameraDistance=THREE.MathUtils.clamp(Math.hypot(dx,dy,dz),11,52);cameraYaw=Math.atan2(dx,dz);cameraPitch=Math.asin(THREE.MathUtils.clamp(dy/cameraDistance,-1,1));}
@@ -479,6 +535,7 @@ function update(dt,t){
  for(const puff of dustPool){
   if(puff.life>0){puff.life-=dt;const age=1-Math.max(0,puff.life)/.62;puff.mesh.position.y+=dt*.42;puff.mesh.scale.setScalar(.22+age*.56);puff.mesh.material.opacity=Math.max(0,puff.life/.62)*.25;if(puff.life<=0){puff.mesh.visible=false;puff.mesh.material.opacity=0;}}
  }
+ updateCaptureEffects(dt,t);
  if(running&&!paused&&!won){
   const inputRight=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+touch.x;
   const inputForward=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0)+touch.z;
@@ -527,7 +584,7 @@ function update(dt,t){
    herd.group.position.y=Math.abs(Math.sin(t*2.5+herd.phase))*.025;
   }
   for(const s of scarabs){if(!s.got&&Math.hypot(carrier.position.x-s.x,carrier.position.z-s.z)<2.35){s.got=true;s.group.visible=false;const n=scarabs.filter(x=>x.got).length;$('collected').textContent=n;$('progress-fill').style.width=(n/12*100)+'%';toast('חיפושית זהב נאספה! ✨');if(n===12)toast('כל חיפושיות הזהב נאספו!');}}
-  // Citizens flee from the rider; catching one triggers a playful, non-graphic swallow effect.
+  // Citizens flee from the rider; capture is shown with a playful, non-graphic magic vortex.
   for(const citizen of citizens){
    const gait=citizen.state==='flee'?t*13+citizen.phase:t*2+citizen.phase;
    const swing=citizen.state==='flee'?.34:.035;
@@ -535,9 +592,12 @@ function update(dt,t){
    if(citizen.state==='flee')citizen.group.position.y=Math.abs(Math.sin(gait))*.045;
    if(citizen.state==='gone')continue;
    if(citizen.state==='captured'){
-    citizen.progress=Math.min(1,citizen.progress+dt*2.8);const mouth=mounts[active].localToWorld(new THREE.Vector3(0,1.12,1.22));
-    citizen.group.position.lerpVectors(citizen.from,mouth,citizen.progress);citizen.group.scale.setScalar(Math.max(.001,1-citizen.progress));
-    if(citizen.progress>=1){citizen.group.visible=false;citizen.state='gone';citizensCaught++;updateCitizenHud();toast('מצרי נתפס באפקט מצויר! ✨');checkWin();}
+    citizen.progress=Math.min(1,citizen.progress+dt*1.65);
+    const eased=citizen.progress*citizen.progress*(3-2*citizen.progress);
+    citizen.group.position.set(citizen.from.x,citizen.from.y+Math.sin(eased*Math.PI)*.62,citizen.from.z);
+    citizen.group.rotation.y+=dt*4.5;
+    citizen.group.scale.setScalar(Math.max(.001,1-eased));
+    if(citizen.progress>=1){citizen.group.visible=false;citizen.state='gone';citizensCaught++;updateCitizenHud();toast('תושב נלכד במערבולת קסומה! ✨');checkWin();}
     continue;
    }
    const px=citizen.group.position.x-carrier.position.x,pz=citizen.group.position.z-carrier.position.z,dist=Math.hypot(px,pz);
@@ -551,7 +611,12 @@ function update(dt,t){
     }
     if(!moved)citizen.group.rotation.y+=dt*2;
    }else citizen.group.position.y=Math.sin(t*3+citizen.phase)*.025;
-   if(dist<2.25&&citizen.state!=='captured'){citizen.state='captured';citizen.progress=0;citizen.from.copy(citizen.group.position);toast('תפסתם מצרי — בליעה מצוירת!');}
+   if(dist<2.25&&citizen.state!=='captured'){
+    citizen.state='captured';citizen.progress=0;citizen.from.copy(citizen.group.position);
+    createCaptureEffect(citizen.group.position);
+    captureShake=Math.min(.38,captureShake+.2);
+    toast('תפסתם תושב — מערבולת קסומה! ✨');
+   }
   }
  }
  const p=carrier.position;cameraTarget.set(p.x,1.35+p.y,p.z);
@@ -562,7 +627,12 @@ function update(dt,t){
   const desired=new THREE.Vector3(p.x+Math.sin(cameraYaw)*cameraDistance*Math.cos(cameraPitch),cameraTarget.y+cameraDistance*Math.sin(cameraPitch),p.z+Math.cos(cameraYaw)*cameraDistance*Math.cos(cameraPitch));
   camera.position.lerp(desired,1-Math.exp(-5*dt));
  }
- camera.lookAt(cameraTarget);
+  if(captureShake>0){
+   captureShake=Math.max(0,captureShake-dt*1.8);
+   camera.position.x+=Math.sin(t*48)*captureShake*.075;
+   camera.position.y+=Math.cos(t*41)*captureShake*.05;
+  }
+  camera.lookAt(cameraTarget);
 }
 function drawMap(){
  const c=$('minimap'),ctx=c.getContext('2d');ctx.fillStyle='#d6bd8c';ctx.fillRect(0,0,150,110);ctx.strokeStyle='#7d6541';ctx.lineWidth=3;ctx.strokeRect(8,8,134,94);

@@ -503,10 +503,10 @@ function groundHeight(x,z){
 }
 const clock=new THREE.Clock();const cameraTarget=new THREE.Vector3();
 let captureShake=0;
-let cameraMode='auto',cameraYaw=Math.PI,cameraYawOffset=0,cameraPitch=.53,cameraDistance=29,draggingCamera=false,lastPointerX=0,lastPointerY=0;
+let cameraMode='auto',cameraYaw=Math.PI,cameraYawOffset=0,cameraPitch=.53,cameraDistance=26.5,draggingCamera=false,lastPointerX=0,lastPointerY=0;
 function setCameraMode(mode){
  if(mode==='manual'&&cameraMode!=='manual'){const dx=camera.position.x-cameraTarget.x,dy=camera.position.y-cameraTarget.y,dz=camera.position.z-cameraTarget.z;cameraDistance=THREE.MathUtils.clamp(Math.hypot(dx,dy,dz),11,52);cameraYaw=Math.atan2(dx,dz);cameraPitch=Math.asin(THREE.MathUtils.clamp(dy/cameraDistance,-1,1));}
- cameraMode=mode;if(cameraMode==='auto'){cameraPitch=.53;cameraDistance=29;cameraYawOffset=0;}$('camera-mode-btn').textContent=cameraMode==='auto'?'מצלמה: אוטומטית':'מצלמה: ידנית';
+ cameraMode=mode;if(cameraMode==='auto'){cameraPitch=.53;cameraDistance=26.5;cameraYawOffset=0;}$('camera-mode-btn').textContent=cameraMode==='auto'?'מצלמה: אוטומטית':'מצלמה: ידנית';
 }
 $('camera-mode-btn').addEventListener('click',()=>setCameraMode(cameraMode==='auto'?'manual':'auto'));
 canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;draggingCamera=true;lastPointerX=e.clientX;lastPointerY=e.clientY;canvas.setPointerCapture(e.pointerId);});
@@ -541,7 +541,9 @@ function update(dt,t){
   const inputForward=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0)+touch.z;
   const viewForward=new THREE.Vector3(cameraTarget.x-camera.position.x,0,cameraTarget.z-camera.position.z).normalize();
   if(viewForward.lengthSq()<.001)viewForward.set(0,0,1);
-  const viewRight=new THREE.Vector3().crossVectors(viewForward,new THREE.Vector3(0,1,0)).normalize();
+  // Screen-right must be world-up crossed with the camera's forward vector.
+  // The opposite order reverses A/D and the left/right touch controls.
+  const viewRight=new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),viewForward).normalize();
   let dx=viewForward.x*inputForward+viewRight.x*inputRight;
   let dz=viewForward.z*inputForward+viewRight.z*inputRight;
   const len=Math.hypot(dx,dz);if(len>1){dx/=len;dz/=len;}
@@ -619,13 +621,27 @@ function update(dt,t){
    }
   }
  }
- const p=carrier.position;cameraTarget.set(p.x,1.35+p.y,p.z);
+ const p=carrier.position;
+ // Aim slightly ahead of the mount so the rider stays comfortably framed
+ // and the player can see more of the path in the direction of travel.
+ const headingX=Math.sin(carrier.rotation.y),headingZ=Math.cos(carrier.rotation.y);
+ const lookAhead=1.25+Math.min(1.1,vel.length()*.06);
+ cameraTarget.set(p.x+headingX*lookAhead,1.48+p.y,p.z+headingZ*lookAhead);
  if(cameraMode==='auto'){
-  const yaw=carrier.rotation.y+Math.PI+cameraYawOffset,desired=new THREE.Vector3(p.x+Math.sin(yaw)*cameraDistance*Math.cos(cameraPitch),cameraTarget.y+cameraDistance*Math.sin(cameraPitch),p.z+Math.cos(yaw)*cameraDistance*Math.cos(cameraPitch));
-  camera.position.lerp(desired,1-Math.exp(-3.8*dt));
+  const yaw=carrier.rotation.y+Math.PI+cameraYawOffset;
+  const desired=new THREE.Vector3(
+   p.x+Math.sin(yaw)*cameraDistance*Math.cos(cameraPitch),
+   cameraTarget.y+cameraDistance*Math.sin(cameraPitch),
+   p.z+Math.cos(yaw)*cameraDistance*Math.cos(cameraPitch)
+  );
+  camera.position.lerp(desired,1-Math.exp(-7.2*dt));
  }else{
-  const desired=new THREE.Vector3(p.x+Math.sin(cameraYaw)*cameraDistance*Math.cos(cameraPitch),cameraTarget.y+cameraDistance*Math.sin(cameraPitch),p.z+Math.cos(cameraYaw)*cameraDistance*Math.cos(cameraPitch));
-  camera.position.lerp(desired,1-Math.exp(-5*dt));
+  const desired=new THREE.Vector3(
+   cameraTarget.x+Math.sin(cameraYaw)*cameraDistance*Math.cos(cameraPitch),
+   cameraTarget.y+cameraDistance*Math.sin(cameraPitch),
+   cameraTarget.z+Math.cos(cameraYaw)*cameraDistance*Math.cos(cameraPitch)
+  );
+  camera.position.lerp(desired,1-Math.exp(-7.2*dt));
  }
   if(captureShake>0){
    captureShake=Math.max(0,captureShake-dt*1.8);
